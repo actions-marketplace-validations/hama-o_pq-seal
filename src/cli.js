@@ -1053,7 +1053,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
    const sharePassphrase = await resolveShareProtectPassphrase(flags, unlocked.id);
    const shareEnv = await unwrapShareFromFile(inputFile, unlocked, { sharePassphrase });
-   await writeAtomicTextFile(outSharePath, JSON.stringify(shareEnv, null, 2), 0o600);
+   await writeAtomicTextFile(outSharePath, `${JSON.stringify(shareEnv, null, 2)}\n`, 0o600);
    console.log(
   `[+] Unwrapped share for custodian "${sanitizeTerminalText(shareEnv.custodianId)}" ` +
   `(${shareEnv.threshold.m}-of-${shareEnv.threshold.n}, ${shareEnv.format}` +

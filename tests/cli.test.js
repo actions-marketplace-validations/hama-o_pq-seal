@@ -386,6 +386,38 @@ try {
     console.log('[PASS] CLI 7: Missing arguments emit short specific errors with --help hint');
   }
 
+  // 8. .pqshare files end with a single LF trailing newline and remain valid for combine
+  {
+    const plainPath = path.join(tmpDir, 'share-nl-in.txt');
+    const sealedPath = path.join(tmpDir, 'share-nl.pqseal');
+    const sharePath = path.join(tmpDir, 'share-nl.pqshare');
+    const outPath = path.join(tmpDir, 'share-nl-out.txt');
+    const passFile = path.join(tmpDir, 'tty-pass.txt');
+
+    fs.writeFileSync(plainPath, 'trailing-newline-check');
+    const encRes = runCli(['encrypt', plainPath, 'ttyOk.pub.json', sealedPath], { cwd: tmpDir });
+    assert.equal(encRes.status, 0, encRes.stderr);
+
+    const unwrapRes = runCli(
+      ['unwrap-share', sealedPath, 'ttyOk.priv.json', sharePath, '--passphrase-file', passFile],
+      { cwd: tmpDir }
+    );
+    assert.equal(unwrapRes.status, 0, unwrapRes.stderr);
+
+    const rawShare = fs.readFileSync(sharePath, 'utf8');
+    assert.ok(rawShare.endsWith('\n'), '.pqshare must end with a trailing newline');
+    assert.ok(!rawShare.endsWith('\r\n'), '.pqshare must use LF line ending');
+    assert.ok(!rawShare.endsWith('\n\n'), '.pqshare must have only a single trailing newline');
+    const parsedShare = JSON.parse(rawShare);
+    assert.equal(parsedShare.custodianId, 'ttyOk');
+
+    const combineRes = runCli(['combine', sealedPath, sharePath, outPath], { cwd: tmpDir });
+    assert.equal(combineRes.status, 0, combineRes.stderr);
+    assert.equal(fs.readFileSync(outPath, 'utf8'), 'trailing-newline-check');
+
+    console.log('[PASS] CLI 8: .pqshare files end with a single LF trailing newline and combine cleanly');
+  }
+
   console.log('\nAll pq-seal CLI security hardening tests passed successfully.');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
