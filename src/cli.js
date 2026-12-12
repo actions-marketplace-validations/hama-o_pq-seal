@@ -426,7 +426,8 @@ async function resolveSinglePassphrase(
   promptText,
   passFlagName = '--passphrase',
   passFileFlagName = '--passphrase-file',
-  stdinInUse = false
+  stdinInUse = false,
+  { confirmPromptText = null, minLength = 0 } = {}
 ) {
   if (passFlag !== undefined && passFileFlag !== undefined) {
     throw new Error(`Cannot specify both ${passFlagName} and ${passFileFlagName}.`);
@@ -446,7 +447,17 @@ async function resolveSinglePassphrase(
       `Use ${passFileFlagName} or PQ_SEAL_PASSPHRASE.`
     );
   }
-  return askPassphrase(promptText);
+  const passphrase = await askPassphrase(promptText);
+  if (minLength > 0 && passphrase.length < minLength) {
+    throw new Error(`Passphrase must be at least ${minLength} characters long.`);
+  }
+  if (confirmPromptText && process.stdin.isTTY && typeof process.stdin.setRawMode === 'function') {
+    const confirm = await askPassphrase(confirmPromptText);
+    if (passphrase !== confirm) {
+      throw new Error('Passphrases do not match.');
+    }
+  }
+  return passphrase;
 }
 
 async function unlockCustodianKeys(privKeysArg, flags, { stdinInUse = false } = {}) {
@@ -645,7 +656,14 @@ async function main() {
       const passphrase = await resolveSinglePassphrase(
         flags.passphrase,
         flags['passphrase-file'],
-        `Enter passphrase to protect key "${id}": `
+        `Enter passphrase to protect key "${id}": `,
+        '--passphrase',
+        '--passphrase-file',
+        false,
+        {
+          confirmPromptText: `Confirm passphrase for key "${id}": `,
+          minLength: MIN_PASSPHRASE_LENGTH,
+        }
       );
       if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
         throw new Error(`Passphrase must be at least ${MIN_PASSPHRASE_LENGTH} characters long.`);
@@ -663,7 +681,14 @@ async function main() {
       const passphrase = await resolveSinglePassphrase(
         flags.passphrase,
         flags['passphrase-file'],
-        `Enter passphrase to protect signing key "${id}": `
+        `Enter passphrase to protect signing key "${id}": `,
+        '--passphrase',
+        '--passphrase-file',
+        false,
+        {
+          confirmPromptText: `Confirm passphrase for signing key "${id}": `,
+          minLength: MIN_PASSPHRASE_LENGTH,
+        }
       );
       if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
         throw new Error(`Passphrase must be at least ${MIN_PASSPHRASE_LENGTH} characters long.`);

@@ -1,8 +1,9 @@
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -256,6 +257,102 @@ try {
 
     console.log('[PASS] CLI 5: Interactive/piped multi-custodian passphrases work without echoing secrets');
   }
+
+  // 6. Interactive TTY passphrase confirmation on keygen & keygen-sign
+  await (async () => {
+    const cliUrl = pathToFileURL(CLI_PATH).href;
+    const ttyLoader = [
+      "Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });",
+      "process.stdin.setRawMode = () => {};",
+      "const targetUrl = process.argv[1];",
+      "process.argv = [process.execPath, targetUrl, ...process.argv.slice(2)];",
+      "import(targetUrl).catch((err) => { console.error(err); process.exit(1); });",
+    ].join(' ');
+
+    function runTtyCli(args, answers = []) {
+      return new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, ['-e', ttyLoader, cliUrl, ...args], {
+          cwd: tmpDir,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: { ...process.env, PQ_SEAL_PASSPHRASE: '' },
+        });
+        let stdout = '';
+        let stderr = '';
+        let answered = 0;
+        let seenFirst = false;
+        let seenConfirm = false;
+
+        const timer = setTimeout(() => {
+          child.kill();
+          reject(new Error(`runTtyCli timed out for args [${args.join(' ')}]. stderr: ${stderr}`));
+        }, 15000);
+
+        const sendNext = () => {
+          child.stdin.write(answers[answered++] + '\n');
+          if (answered >= answers.length) child.stdin.end();
+        };
+
+        if (answers.length === 0) child.stdin.end();
+
+        child.stdout.on('data', (d) => { stdout += d.toString('utf8'); });
+        child.stderr.on('data', (d) => {
+          stderr += d.toString('utf8');
+          if (!seenFirst && /Enter passphrase/i.test(stderr) && answered < answers.length) {
+            seenFirst = true;
+            sendNext();
+          } else if (!seenConfirm && /Confirm passphrase/i.test(stderr) && answered < answers.length) {
+            seenConfirm = true;
+            sendNext();
+          }
+        });
+        child.once('error', (err) => { clearTimeout(timer); reject(err); });
+        child.once('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr, seenConfirm }); });
+      });
+    }
+
+    const secret = 'TtyConfirmedSecret!2026';
+
+    // keygen: matching confirmation succeeds & never echoes secret
+    const okKem = await runTtyCli(['keygen', 'ttyOk'], [secret, secret]);
+    assert.equal(okKem.status, 0, okKem.stderr);
+    assert.equal(okKem.seenConfirm, true, 'keygen must prompt for confirmation on TTY');
+    assert.ok(!okKem.stdout.includes(secret) && !okKem.stderr.includes(secret));
+    assert.equal(fs.existsSync(path.join(tmpDir, 'ttyOk.priv.json')), true);
+
+    // keygen: mismatched confirmation fails & writes no files
+    const badKem = await runTtyCli(['keygen', 'ttyMismatch'], [secret, 'DifferentPass!999']);
+    assert.notEqual(badKem.status, 0);
+    assert.match(badKem.stderr, /Passphrases do not match/i);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'ttyMismatch.pub.json')), false);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'ttyMismatch.priv.json')), false);
+
+    // keygen: short passphrase fails before asking for confirmation
+    const shortKem = await runTtyCli(['keygen', 'ttyShort'], ['short']);
+    assert.notEqual(shortKem.status, 0);
+    assert.equal(shortKem.seenConfirm, false, 'short passphrase should fail before confirmation prompt');
+    assert.match(shortKem.stderr, /at least 8 characters/i);
+
+    // keygen-sign: matching succeeds & mismatched fails cleanly
+    const okSign = await runTtyCli(['keygen-sign', 'ttySignOk'], [secret, secret]);
+    assert.equal(okSign.status, 0, okSign.stderr);
+    assert.equal(okSign.seenConfirm, true, 'keygen-sign must prompt for confirmation on TTY');
+    assert.equal(fs.existsSync(path.join(tmpDir, 'ttySignOk.sign.priv.json')), true);
+
+    const badSign = await runTtyCli(['keygen-sign', 'ttySignBad'], [secret, 'WrongConfirm!99']);
+    assert.notEqual(badSign.status, 0);
+    assert.match(badSign.stderr, /Passphrases do not match/i);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'ttySignBad.sign.pub.json')), false);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'ttySignBad.sign.priv.json')), false);
+
+    // Non-interactive --passphrase-file on TTY must NOT prompt for confirmation
+    const ttyPassFile = path.join(tmpDir, 'tty-pass.txt');
+    fs.writeFileSync(ttyPassFile, `${secret}\n`, { mode: 0o600 });
+    const fileOnTty = await runTtyCli(['keygen', 'ttyFromFile', '--passphrase-file', ttyPassFile], []);
+    assert.equal(fileOnTty.status, 0, fileOnTty.stderr);
+    assert.equal(fileOnTty.seenConfirm, false);
+
+    console.log('[PASS] CLI 6: Interactive TTY passphrase confirmation verified for keygen & keygen-sign');
+  })();
 
   console.log('\nAll pq-seal CLI security hardening tests passed successfully.');
 } finally {
