@@ -202,7 +202,7 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 | **Decrypt File (1 MB)** | 16.68 ms *(chunked + atomic fsync)* | 10.41 ms *(whole-file write)* |
 | **Quantum Resistant?** | Hybrid ML-KEM-768 (FIPS 203) + X25519 | No (Vulnerable to Shor's Algorithm) |
 
-> **Windows Note:** Because pq-seal run uses shell: false for security, invoke executables directly (e.g., -- node app.js) or include .cmd explicitly (e.g., -- npm.cmd start).
+> **Windows Note:** Because `pq-seal run` avoids `shell: true` for security, invoke executables directly (e.g., `-- node app.js`) when possible. If you pass a `.cmd` or `.bat` file on Windows (e.g., `-- npm.cmd start`), `pq-seal` validates that the command and all arguments contain no `cmd.exe` shell metacharacters (`& | < > ^ " % ! CR LF`) before running via `cmd.exe /d /s /c`; arguments containing those characters are rejected fail-closed.
 
 ## Security & Audit Status
 This project has completed an internal self-audit with documented findings and remediations ([AUDIT.md](AUDIT.md)), a formal protocol specification with deterministic Known-Answer Tests ([SPEC.md](SPEC.md)), and an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), but has **not** undergone an independent third-party cryptographic audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets.
