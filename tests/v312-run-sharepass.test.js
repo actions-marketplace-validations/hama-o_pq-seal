@@ -15,6 +15,7 @@ import {
   checkStagedGitFiles,
   installPreCommitHook,
 } from '../src/crypto.js';
+import { DANGEROUS_ENV_REGEX, buildSpawnSpec, runWithSealedEnv } from '../src/run.js';
 
 const CLI_PATH = path.resolve('src/cli.js');
 const PASS = 'CustodianPass!2026';
@@ -203,6 +204,160 @@ async function runTests() {
     // pre-commit blocks *.priv.json
     assert.equal(checkFilesForCommit([alicePrivPath]).ok, false);
     console.log('[PASS] V312 6: Dangerous env vars blocked, PQ_SEAL_SHARE_PASSPHRASE scrubbed & *.priv.json blocked in pre-commit');
+
+    // 7. Broader dangerous env blocklist (all families) & --allow-dangerous-env override
+    const dangerousFamilies = [
+      'LD_PRELOAD', 'LD_AUDIT', 'LD_DEBUG',
+      'DYLD_INSERT_LIBRARIES', 'DYLD_FRAMEWORK_PATH',
+      'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED',
+      'PATH', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONHOME',
+      'RUBYOPT', 'RUBYLIB', 'PERL5OPT', 'PERL5LIB',
+      'BASH_ENV', 'ENV', 'IFS',
+      'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS',
+      'GIT_SSH_COMMAND',
+      'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'SSL_CERT_FILE',
+    ];
+    for (const key of dangerousFamilies) {
+      assert.equal(DANGEROUS_ENV_REGEX.test(key), true, `Expected ${key} to be blocked`);
+      assert.equal(DANGEROUS_ENV_REGEX.test(key.toLowerCase()), true, `Expected lowercase ${key} to be blocked`);
+    }
+    for (const safeKey of ['API_KEY', 'APP_PATH', 'MY_HTTP_PROXY', 'MY_LD_VAR', 'NODE_ENV']) {
+      assert.equal(DANGEROUS_ENV_REGEX.test(safeKey), false, `Expected ${safeKey} to be allowed`);
+    }
+
+    const familySamples = [
+      'LD_AUDIT=/tmp/x.so',
+      'DYLD_INSERT_LIBRARIES=/tmp/x.dylib',
+      'NODE_TLS_REJECT_UNAUTHORIZED=0',
+      'PYTHONHOME=/tmp/py',
+      'RUBYLIB=/tmp/rb',
+      'PERL5LIB=/tmp/pl',
+      'JAVA_TOOL_OPTIONS=-Xmx1g',
+      '_JAVA_OPTIONS=-Xmx1g',
+      'GIT_SSH_COMMAND=evil',
+      'HTTPS_PROXY=http://evil:8080',
+      'SSL_CERT_FILE=/tmp/ca.pem',
+    ];
+    for (const line of familySamples) {
+      const varName = line.split('=')[0];
+      const pPlain = path.join(tmpDir, `bad-${varName}.env`);
+      const pSealed = path.join(tmpDir, `bad-${varName}.env.pqseal`);
+      fs.writeFileSync(pPlain, `${line}\n`, 'utf8');
+      await sealEnvFile(pPlain, pSealed, [alice.publicKey]);
+      await assert.rejects(
+        () => runWithSealedEnv(pSealed, [uAlice], process.execPath, ['-e', 'process.exit(0)'], { stdio: 'pipe' }),
+        new RegExp(varName, 'i')
+      );
+    }
+
+    const proxyPlain = path.join(tmpDir, 'proxy.env');
+    const proxySealed = path.join(tmpDir, 'proxy.env.pqseal');
+    fs.writeFileSync(proxyPlain, 'HTTPS_PROXY=http://127.0.0.1:8080\nSAFE_KEY=ok\n', 'utf8');
+    await sealEnvFile(proxyPlain, proxySealed, [alice.publicKey]);
+    const overrideOut = runCli([
+      'run', proxySealed, alicePrivPath, '--allow-dangerous-env', '--',
+      process.execPath, '-e', 'console.log(JSON.stringify({ proxy: process.env.HTTPS_PROXY, safe: process.env.SAFE_KEY }))',
+    ]);
+    assert.deepEqual(JSON.parse(overrideOut.trim()), { proxy: 'http://127.0.0.1:8080', safe: 'ok' });
+    console.log('[PASS] V312 7: Broader dangerous env blocklist (all families) & --allow-dangerous-env override passed');
+
+    // 8. run --only allowlist (injects only requested keys, fails on missing/empty, preserves dangerous-env guard)
+    const onlyOut = runCli([
+      'run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', 'API_KEY', '--',
+      process.execPath, '-e', 'console.log(JSON.stringify({ api: process.env.API_KEY ?? null, sq: process.env.SINGLE_QUOTED ?? null }))',
+    ]);
+    assert.deepEqual(JSON.parse(onlyOut.trim()), { api: 'sk_live_v312\nline2', sq: null });
+
+    const onlyTwoOut = runCli([
+      'run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', 'API_KEY,SINGLE_QUOTED', '--',
+      process.execPath, '-e', 'console.log(JSON.stringify({ api: process.env.API_KEY ?? null, sq: process.env.SINGLE_QUOTED ?? null, ex: process.env.EXISTING_VAR ?? null }))',
+    ]);
+    assert.deepEqual(JSON.parse(onlyTwoOut.trim()), { api: 'sk_live_v312\nline2', sq: 'hello world', ex: null });
+
+    assert.throws(
+      () => runCli(['run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', 'API_KEY,DOES_NOT_EXIST', '--', process.execPath, '-e', 'process.exit(0)']),
+      (err) => /not found in sealed \.env.*DOES_NOT_EXIST/i.test(String(err.stderr))
+    );
+    assert.throws(
+      () => runCli(['run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', ',,,', '--', process.execPath, '-e', 'process.exit(0)']),
+      (err) => /at least one/i.test(String(err.stderr))
+    );
+    // --only SAFE_KEY skips unrequested dangerous vars; --only HTTPS_PROXY is still blocked
+    const onlySafeOut = runCli([
+      'run', proxySealed, alicePrivPath, '--only', 'SAFE_KEY', '--',
+      process.execPath, '-e', 'console.log(JSON.stringify({ safe: process.env.SAFE_KEY ?? null, proxy: process.env.HTTPS_PROXY ?? null }))',
+    ]);
+    assert.deepEqual(JSON.parse(onlySafeOut.trim()), { safe: 'ok', proxy: null });
+    assert.throws(
+      () => runCli(['run', proxySealed, alicePrivPath, '--only', 'HTTPS_PROXY', '--', process.execPath, '-e', 'process.exit(0)']),
+      (err) => /dangerous environment variable.*HTTPS_PROXY/i.test(String(err.stderr))
+    );
+    console.log('[PASS] V312 8: pq-seal run --only allowlist (single, multi, missing/empty rejection & dangerous-env guard) passed');
+
+    // 9. Windows .cmd/.bat safe execution via cmd.exe /d /s /c & metacharacter rejection
+    const fakeBinDir = path.join(tmpDir, 'bin dir');
+    fs.mkdirSync(fakeBinDir, { recursive: true });
+    const fakeToolCmd = path.join(fakeBinDir, 'tool.cmd');
+    fs.writeFileSync(fakeToolCmd, '@echo off\r\n', 'utf8');
+    const winSpec = buildSpawnSpec('tool.cmd', ['run', 'hello world'], 'win32', `.;${fakeBinDir}`);
+    assert.equal(winSpec.file, 'cmd.exe');
+    assert.deepEqual(winSpec.args, ['/d', '/s', '/c', `""${path.resolve(fakeToolCmd)}" run "hello world""`]);
+    assert.equal(winSpec.options.windowsVerbatimArguments, true);
+    // Reject bare .cmd not present in PATH (blocks CWD hijacking even if "." is in PATH)
+    assert.throws(
+      () => buildSpawnSpec('decoy-cwd.cmd', ['arg'], 'win32', '.;'),
+      /not found in PATH/i
+    );
+
+    const linuxSpec = buildSpawnSpec('tool.cmd', ['a&b'], 'linux');
+    assert.equal(linuxSpec.file, 'tool.cmd');
+    assert.deepEqual(linuxSpec.args, ['a&b']);
+
+    for (const bad of ['a&b', 'a|b', 'a<b', 'a>b', 'a^b', 'a"b', '%TEMP%', '!VAR!', 'a\rb', 'a\nb']) {
+      assert.throws(() => buildSpawnSpec('script.cmd', [bad], 'win32'), /shell metacharacters/i);
+      assert.throws(() => buildSpawnSpec('script.bat', [bad], 'win32'), /shell metacharacters/i);
+    }
+
+    if (process.platform === 'win32') {
+      const batPath = path.join(tmpDir, 'echo-secret.cmd');
+      fs.writeFileSync(batPath, '@echo off\r\necho %SINGLE_QUOTED%:%1:%~2\r\n', 'utf8');
+      const batOut = runCli([
+        'run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', 'SINGLE_QUOTED', '--',
+        batPath, 'safeArg', 'two words',
+      ]);
+      assert.equal(batOut.trim(), 'hello world:safeArg:two words');
+
+      assert.throws(
+        () => runCli(['run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', 'SINGLE_QUOTED', '--', batPath, 'safe&whoami']),
+        (err) => /shell metacharacters/i.test(String(err.stderr))
+      );
+      console.log('[PASS] V312 9: Windows .cmd/.bat runs safely via cmd.exe /d /s /c & rejects shell metacharacters');
+    } else {
+      console.log('[PASS] V312 9: Windows .cmd/.bat spec & metacharacter rejection verified (live .cmd spawn skipped on non-Windows)');
+    }
+
+    // 10. combine unlocks only the first M shares (3 encrypted shares for 2-of-3, 3rd has wrong passphrase)
+    const uCarol = unlockPrivateKey(carol.privateKey, PASS);
+    const encBobShare = await unwrapShareFromFile(binSealed, uBob, { sharePassphrase: SHARE_PASS_2 });
+    const encCarolShare = await unwrapShareFromFile(binSealed, uCarol, { sharePassphrase: 'ShareSecretThree!26' });
+
+    const outApiMOnly = path.join(tmpDir, 'api-m-only.bin');
+    await combineSharesAndDecryptFile(binSealed, [encAliceShare, encBobShare, encCarolShare], outApiMOnly, {
+      sharePassphrases: [SHARE_PASS_1, SHARE_PASS_2, 'WrongThirdPass!99'],
+    });
+    assert.equal(fs.readFileSync(outApiMOnly, 'utf8'), 'Top secret binary payload v3.12');
+
+    const sh3Path = path.join(tmpDir, 'carol.enc.pqshare');
+    const outCliMOnly = path.join(tmpDir, 'cli-m-only.bin');
+    fs.writeFileSync(sh3Path, JSON.stringify(encCarolShare, null, 2), 'utf8');
+
+    // Pass all 3 encrypted shares with only 2 passphrases: CLI unlocks only the first M=2 shares
+    runCli([
+      'combine', binSealed, `${sh1Path},${sh2Path},${sh3Path}`, outCliMOnly,
+      '--share-passphrase-file', `${sp1File},${sp2File}`,
+    ]);
+    assert.equal(fs.readFileSync(outCliMOnly, 'utf8'), 'Top secret binary payload v3.12');
+    console.log('[PASS] V312 10: combine unlocks only first M shares (3rd share with wrong passphrase ignored in API & CLI)');
     console.log('\nAll pq-seal v3.12.0 tests passed successfully.');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

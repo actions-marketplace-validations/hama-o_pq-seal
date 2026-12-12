@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import {
   MAX_ENV_FILE_SIZE,
   isBlankOrCommentEnvLine,
@@ -10,7 +12,66 @@ import {
 import { verifyDigestSignature } from './signatures.js';
 
 export const DANGEROUS_ENV_REGEX =
-  /^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_[A-Z_]+|PATH|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|PERL5OPT|BASH_ENV|ENV|IFS)$/i;
+  /^(LD_[A-Z0-9_]*|DYLD_[A-Z0-9_]*|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|BASH_ENV|ENV|IFS|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|GIT_SSH_COMMAND|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|SSL_CERT_FILE)$/i;
+
+const WIN_CMD_EXT_REGEX = /\.(cmd|bat)$/i;
+export const WIN_CMD_META_REGEX = /[&|<>^"%!\r\n\0]/;
+
+function resolveWindowsCmd(command, envPath) {
+  if (/[\\/]/.test(command) || /^[A-Za-z]:/.test(command)) {
+    return path.resolve(command);
+  }
+  const dirs = String(envPath || '')
+    .split(';')
+    .map((d) => d.trim().replace(/^"|"$/g, ''))
+    .filter((d) => d && d !== '.' && d !== '.\\' && d !== './');
+  for (const dir of dirs) {
+    const candidate = path.join(dir, command);
+    try {
+      if (fsSync.statSync(candidate).isFile()) {
+        return path.resolve(candidate);
+      }
+    } catch {
+      // Ignore missing or inaccessible PATH entries
+    }
+  }
+  throw new Error(
+    `Windows .cmd/.bat command "${command}" was not found in PATH (refusing cmd.exe current-directory lookup). ` +
+    'Pass an explicit path or invoke the underlying executable directly.'
+  );
+}
+
+export function buildSpawnSpec(
+  command,
+  args = [],
+  platform = process.platform,
+  envPath = process.env.PATH || process.env.Path || ''
+) {
+  if (platform === 'win32' && WIN_CMD_EXT_REGEX.test(command)) {
+    for (const token of [command, ...args]) {
+      if (typeof token !== 'string' || WIN_CMD_META_REGEX.test(token)) {
+        throw new Error(
+          'Refusing to run Windows .cmd/.bat with shell metacharacters (& | < > ^ " % ! CR LF). ' +
+          'Invoke the underlying executable directly (e.g. node) instead of a .cmd/.bat wrapper.'
+        );
+      }
+    }
+    const resolvedCmd = resolveWindowsCmd(command, envPath);
+    if (WIN_CMD_META_REGEX.test(resolvedCmd)) {
+      throw new Error(
+        'Refusing to run Windows .cmd/.bat whose resolved path contains shell metacharacters (& | < > ^ " % ! CR LF).'
+      );
+    }
+    const allTokens = [resolvedCmd, ...args];
+    const cmdLine = allTokens.map((t) => (t === '' || /\s/.test(t) ? `"${t}"` : t)).join(' ');
+    return {
+      file: 'cmd.exe',
+      args: ['/d', '/s', '/c', `"${cmdLine}"`],
+      options: { windowsVerbatimArguments: true },
+    };
+  }
+  return { file: command, args, options: {} };
+}
 
 function unquoteEnvValue(rawValue) {
   const trimmed = rawValue.trim();
@@ -50,6 +111,7 @@ export async function runWithSealedEnv(inputPath, unlockedKeys, command, args = 
   if (!command || typeof command !== 'string') {
     throw new Error('A target command is required after "--".');
   }
+  const spawnSpec = buildSpawnSpec(command, args);
   const stat = await fs.stat(inputPath);
   if (stat.size > MAX_ENV_FILE_SIZE) {
     throw new Error(`Sealed env file "${inputPath}" exceeds MAX_ENV_FILE_SIZE (${MAX_ENV_FILE_SIZE} bytes).`);
@@ -72,7 +134,32 @@ export async function runWithSealedEnv(inputPath, unlockedKeys, command, args = 
 
   const sealedContent = rawBytes.toString('utf8');
   const { plaintextContent, decryptedCount, threshold } = unsealEnvContent(sealedContent, unlockedKeys);
-  const secretVars = parseEnvValues(plaintextContent);
+  const allSecretVars = parseEnvValues(plaintextContent);
+  let secretVars = allSecretVars;
+
+  if (options.only !== undefined) {
+    if (!Array.isArray(options.only) || options.only.length === 0) {
+      throw new Error('Option --only requires at least one environment variable name.');
+    }
+    const requested = [];
+    const seen = new Set();
+    for (const rawKey of options.only) {
+      const k = typeof rawKey === 'string' ? rawKey.trim() : '';
+      if (!k) throw new Error('Option --only contains an empty variable name.');
+      if (!seen.has(k)) {
+        seen.add(k);
+        requested.push(k);
+      }
+    }
+    const missing = requested.filter((k) => !(k in allSecretVars));
+    if (missing.length > 0) {
+      throw new Error(`Requested --only key(s) not found in sealed .env: ${missing.join(', ')}.`);
+    }
+    secretVars = Object.create(null);
+    for (const k of requested) {
+      secretVars[k] = allSecretVars[k];
+    }
+  }
 
   if (!options.allowDangerousEnv) {
     const blocked = Object.keys(secretVars).filter((k) => DANGEROUS_ENV_REGEX.test(k));
@@ -97,10 +184,11 @@ export async function runWithSealedEnv(inputPath, unlockedKeys, command, args = 
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawn(spawnSpec.file, spawnSpec.args, {
       stdio: options.stdio || 'inherit',
       env: childEnv,
       shell: false,
+      ...spawnSpec.options,
     });
 
     const onSigInt = () => child.kill('SIGINT');

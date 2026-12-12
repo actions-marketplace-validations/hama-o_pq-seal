@@ -2,6 +2,16 @@
 
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
+## [3.12.1] - 2026-12-12
+### Security
+- **Broader Dangerous Environment Variable Blocklist (`src/run.js`):** Expanded `DANGEROUS_ENV_REGEX` to block `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `PATH`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`, `RUBYOPT`, `RUBYLIB`, `PERL5OPT`, `PERL5LIB`, `BASH_ENV`, `ENV`, `IFS`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `GIT_SSH_COMMAND`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `SSL_CERT_FILE` by default (explicit `--allow-dangerous-env` override preserved).
+- **Allowlist Env Injection (`pq-seal run --only KEY1,KEY2`):** Added `--only` allowlist filtering to inject only explicitly listed variables from sealed `.env.pqseal` files and fail closed if any requested key is missing.
+- **Passphrase Environment Scrubbing (`src/run.js`):** Scrubs both `PQ_SEAL_PASSPHRASE` and `PQ_SEAL_SHARE_PASSPHRASE` from child process environments.
+- **Verify-Before-Run (`pq-seal run --verify`):** Supports hybrid signature verification (with optional `--expect-fp`, `--max-age`, `--min-signed-at`) over the exact in-memory bytes before unsealing and spawning.
+- **Windows `.cmd`/`.bat` Safe Spawning (`src/run.js`):** Rejects `.cmd`/`.bat` commands or arguments containing `cmd.exe` metacharacters (`& | < > ^ " % ! CR LF`) fail-closed and runs validated batch scripts via `cmd.exe /d /s /c` with `shell: false` for Node.js `CVE-2024-27980` compatibility.
+- **Pre-Commit Private Key Guard (`src/precommit.js`):** Blocks staging or committing `*.priv.json` private key files alongside unsealed `.env` and unencrypted `.pqshare` files.
+- **Minimal Share Unlocking (`combine`):** Confirmed and regression-tested that `combine` unlocks only the first `M` shares required by the file's threshold without prompting for or decrypting extra shares.
+
 ## [3.12.0] - 2026-12-12
 ### Added
 - **In-Memory Execution (`pq-seal run`, `src/run.js`):** Decrypts `.env.pqseal` directly in memory and injects variables into a child process (`-- <cmd> [args...]`) without writing plaintext `.env` files to disk; scrubs `PQ_SEAL_PASSPHRASE` from the child environment, supports `--no-override`, and forwards `SIGINT`/`SIGTERM` and exit codes.

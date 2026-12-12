@@ -1044,7 +1044,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    const [targetCmd, ...targetArgs] = passthrough;
    if (!inputFile || !privKeysArg || !targetCmd) {
      throw new Error(
-       'Usage: pq-seal run <in.env.pqseal> <privKeys> [--passphrase-file <files>] [--verify <signPub>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]'
+       'Usage: pq-seal run <in.env.pqseal> <privKeys> [--passphrase-file <files>] [--verify <signPub>] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]'
      );
    }
    if (!flags.verify && flags['expect-fp'] !== undefined) {
@@ -1062,11 +1062,22 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
        timeOptions: buildVerifyTimeOptions(flags),
      };
    }
+   let onlyOpt;
+   if (flags.only !== undefined) {
+     if (typeof flags.only !== 'string' || !flags.only.trim()) {
+       throw new Error('--only requires a comma-separated list of environment variable names.');
+     }
+     onlyOpt = flags.only.split(',').map((s) => s.trim()).filter(Boolean);
+     if (onlyOpt.length === 0) {
+       throw new Error('--only requires at least one environment variable name.');
+     }
+   }
    const unlockedKeys = await unlockCustodianKeys(privKeysArg, flags);
    const res = await runWithSealedEnv(inputFile, unlockedKeys, targetCmd, targetArgs, {
      override: !flags['no-override'],
      allowDangerousEnv: Boolean(flags['allow-dangerous-env']),
      verify: verifyOpt,
+     only: onlyOpt,
    });
    if (res.code !== 0) process.exit(res.code);
    } else if (command === 'pre-commit') {
