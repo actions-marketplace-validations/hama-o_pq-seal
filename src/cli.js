@@ -623,6 +623,18 @@ function buildVerifyTimeOptions(flags) {
   if (flags['min-signed-at'] !== undefined) opts.minSignedAt = flags['min-signed-at'];
   return opts;
 }
+function requireArgs(command, requiredArgs, usage) {
+  for (const [name, value] of requiredArgs) {
+    if (!value) {
+      throw new Error(
+        `Missing ${name} for ${command}.\n` +
+        `Usage: ${usage}\n` +
+        'Run "pq-seal --help" for full usage.'
+      );
+    }
+  }
+}
+
 async function main() {
   const [, , command, ...rest] = process.argv;
 
@@ -698,10 +710,11 @@ async function main() {
       console.log(`[+] Generated hybrid signing keypair (ML-DSA-65 + Ed25519, id="${id}"): ${pubPath} & ${privPath}`);
     } else if (command === 'encrypt') {
       const [inputFile, pubKeysArg, outputFile] = positional;
-      if (!inputFile || !pubKeysArg || !outputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'encrypt',
+        [['<input>', inputFile], ['<pubKeys>', pubKeysArg], ['<output>', outputFile]],
+        'pq-seal encrypt <input> <pubKeys> <output> [--threshold <M>] [--sign <signPriv>] [--expect-fp <fp>] [--force]'
+      );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
       assertOutputPathAvailable(outputFile, flags.force);
@@ -751,10 +764,11 @@ async function main() {
       }
     } else if (command === 'decrypt') {
       const [inputFile, privKeysArg, outputFile] = positional;
-      if (!inputFile || !privKeysArg || !outputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'decrypt',
+        [['<input>', inputFile], ['<privKeys>', privKeysArg], ['<output>', outputFile]],
+        'pq-seal decrypt <input> <privKeys> <output> [--passphrase-file <files>] [--verify <signPub>] [--force]'
+      );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
       assertOutputPathAvailable(outputFile, flags.force);
@@ -816,10 +830,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       const [inputFile, oldPrivArg, newPubArg, outArg] = positional;
       const inPlace = Boolean(flags['in-place']);
       const outputFile = inPlace ? (outArg || inputFile) : outArg;
-      if (!inputFile || !oldPrivArg || !newPubArg || !outputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'rotate',
+        [['<input>', inputFile], ['<oldPrivKeys>', oldPrivArg], ['<newPubKeys>', newPubArg], ['<output> (or --in-place)', outputFile]],
+        'pq-seal rotate <input> <oldPrivKeys> <newPubKeys> <output|--in-place> [--threshold <M>] [--expect-fp <fp>] [--force]'
+      );
       if (!inPlace) assertOutputPathAvailable(outputFile, flags.force);
       const oldUnlocked = await unlockCustodianKeys(oldPrivArg, flags);
       const newPubKeys = loadPublicKeys(newPubArg);
@@ -839,10 +854,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       }
     } else if (command === 'seal-env') {
       const [inputFile, pubKeysArg, outputFile] = positional;
-      if (!inputFile || !pubKeysArg || !outputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'seal-env',
+        [['<input.env>', inputFile], ['<pubKeys>', pubKeysArg], ['<out.env.pqseal>', outputFile]],
+        'pq-seal seal-env <input.env> <pubKeys> <out.env.pqseal> [--threshold <M>] [--expect-fp <fp>] [--force]'
+      );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
       assertOutputPathAvailable(outputFile, flags.force);
@@ -876,10 +892,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       }
     } else if (command === 'unseal-env') {
       const [inputFile, privKeysArg, outputFile] = positional;
-      if (!inputFile || !privKeysArg || !outputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'unseal-env',
+        [['<in.env.pqseal>', inputFile], ['<privKeys>', privKeysArg], ['<out.env>', outputFile]],
+        'pq-seal unseal-env <in.env.pqseal> <privKeys> <out.env> [--passphrase-file <files>] [--force]'
+      );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
       assertOutputPathAvailable(outputFile, flags.force);
@@ -906,10 +923,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       const [inputFile, oldPrivArg, newPubArg, outArg] = positional;
       const inPlace = Boolean(flags['in-place']);
       const outputFile = inPlace ? (outArg || inputFile) : outArg;
-      if (!inputFile || !oldPrivArg || !newPubArg || !outputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'rotate-env',
+        [['<in.env.pqseal>', inputFile], ['<oldPrivKeys>', oldPrivArg], ['<newPubKeys>', newPubArg], ['<out.env.pqseal> (or --in-place)', outputFile]],
+        'pq-seal rotate-env <in.env.pqseal> <oldPrivKeys> <newPubKeys> <out|--in-place> [--threshold <M>] [--expect-fp <fp>] [--force]'
+      );
       if (!inPlace) assertOutputPathAvailable(outputFile, flags.force);
       const oldUnlocked = await unlockCustodianKeys(oldPrivArg, flags);
       const newPubKeys = loadPublicKeys(newPubArg);
@@ -929,10 +947,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       }
     } else if (command === 'sign') {
       const [inputFile, signPrivFile, outSigFile] = positional;
-      if (!inputFile || !signPrivFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'sign',
+        [['<input>', inputFile], ['<signPrivKey>', signPrivFile]],
+        'pq-seal sign <input> <signPrivKey> [out.pqsig] [--passphrase-file <file>] [--force]'
+      );
       const encSignPriv = readBoundedJsonFile(signPrivFile, 'signing private key file', { warnPermissions: true });
       const pass = await resolveSinglePassphrase(
         flags.passphrase,
@@ -947,10 +966,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       console.log(`[+] Signed ${inputFile} (ML-DSA-65 + Ed25519, id="${unlockedSign.id}") -> ${outPath}`);
     } else if (command === 'verify') {
       const [inputFile, sigFile, signPubFile] = positional;
-      if (!inputFile || !sigFile || !signPubFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'verify',
+        [['<input>', inputFile], ['<sigFile>', sigFile], ['<signPubKey>', signPubFile]],
+        'pq-seal verify <input> <sigFile> <signPubKey> [--expect-fp <fp>] [--max-age <dur>] [--min-signed-at <ISO>]'
+      );
       const sigEnvelope = readBoundedJsonFile(sigFile, 'signature file');
       const signPub = readBoundedJsonFile(signPubFile, 'signing public key file');
       verifyExpectedFingerprints([signPub], flags['expect-fp']);
@@ -965,10 +985,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       );
     } else if (command === 'fingerprint') {
       const [pubKeysArg] = positional;
-      if (!pubKeysArg) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'fingerprint',
+        [['<pubKeys>', pubKeysArg]],
+        'pq-seal fingerprint <pubKeys> [--json]'
+      );
       const pubKeys = loadPublicKeys(pubKeysArg);
       const results = pubKeys.map((k) => computePublicKeyFingerprint(k));
       if (flags.json) {
@@ -980,10 +1001,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       }
     } else if (command === 'inspect') {
       const [inputFile] = positional;
-      if (!inputFile) {
-        showHelp();
-        process.exit(1);
-      }
+      requireArgs(
+        'inspect',
+        [['<input>', inputFile]],
+        'pq-seal inspect <input> [--json]'
+      );
       const info = await inspectFile(inputFile);
       if (flags.json) {
         console.log(JSON.stringify(info, null, 2));
@@ -1022,10 +1044,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       }
       } else if (command === 'unwrap-share') {
    const [inputFile, privKeyPath, outSharePath] = positional;
-   if (!inputFile || !privKeyPath || !outSharePath) {
-     showHelp();
-     process.exit(1);
-   }
+   requireArgs(
+     'unwrap-share',
+     [['<input>', inputFile], ['<privKey>', privKeyPath], ['<out.pqshare>', outSharePath]],
+     'pq-seal unwrap-share <input> <privKey> <out.pqshare> [--passphrase-file <file>] [--protect] [--force]'
+   );
    assertOutputPathAvailable(outSharePath, flags.force);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
    const sharePassphrase = await resolveShareProtectPassphrase(flags, unlocked.id);
@@ -1038,10 +1061,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
 );
  } else if (command === 'verify-share') {
    const [inputFile, privKeyPath] = positional;
-   if (!inputFile || !privKeyPath) {
-     showHelp();
-     process.exit(1);
-   }
+   requireArgs(
+     'verify-share',
+     [['<input>', inputFile], ['<privKey>', privKeyPath]],
+     'pq-seal verify-share <input> <privKey> [--passphrase-file <file>]'
+   );
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
    const res = await verifyShareForFile(inputFile, unlocked);
    console.log(
@@ -1050,10 +1074,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    );
  } else if (command === 'combine') {
    const [inputFile, sharesArg, outputFile] = positional;
-   if (!inputFile || !sharesArg || !outputFile) {
-     showHelp();
-     process.exit(1);
-   }
+   requireArgs(
+     'combine',
+     [['<input>', inputFile], ['<shares>', sharesArg], ['<output>', outputFile]],
+     'pq-seal combine <input> <shares> <output> [--share-passphrase-file <files>] [--force]'
+   );
    assertOutputPathAvailable(outputFile, flags.force);
    const sharePaths = sharesArg.split(',').map((s) => s.trim()).filter(Boolean);
    const shareEnvelopes = sharePaths.map((p) => readBoundedJsonFile(p, 'share file'));
@@ -1067,11 +1092,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    } else if (command === 'run') {
    const [inputFile, privKeysArg] = positional;
    const [targetCmd, ...targetArgs] = passthrough;
-   if (!inputFile || !privKeysArg || !targetCmd) {
-     throw new Error(
-       'Usage: pq-seal run <in.env.pqseal> <privKeys> [--passphrase-file <files>] [--verify <signPub>] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]'
-     );
-   }
+   requireArgs(
+     'run',
+     [['<in.env.pqseal>', inputFile], ['<privKeys>', privKeysArg], ['-- <cmd>', targetCmd]],
+     'pq-seal run <in.env.pqseal> <privKeys> [--passphrase-file <files>] [--verify <signPub>] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]'
+   );
    if (!flags.verify && flags['expect-fp'] !== undefined) {
      throw new Error('--expect-fp on run requires --verify <signPub>.');
    }

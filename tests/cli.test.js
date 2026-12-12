@@ -354,6 +354,35 @@ try {
     console.log('[PASS] CLI 6: Interactive TTY passphrase confirmation verified for keygen & keygen-sign');
   })();
 
+  // 7. Missing arguments print a short specific error + hint (not full help screen)
+  {
+    const cases = [
+      { args: ['encrypt', 'a.txt'], expectMissing: /Missing <pubKeys> for encrypt/ },
+      { args: ['encrypt', 'a.txt', 'k.pub.json'], expectMissing: /Missing <output> for encrypt/ },
+      { args: ['decrypt'], expectMissing: /Missing <input> for decrypt/ },
+      { args: ['rotate', 'a.pqseal', 'old.priv.json', 'new.pub.json'], expectMissing: /Missing <output> \(or --in-place\) for rotate/ },
+      { args: ['seal-env', '.env'], expectMissing: /Missing <pubKeys> for seal-env/ },
+      { args: ['verify', 'a.bin', 'a.pqsig'], expectMissing: /Missing <signPubKey> for verify/ },
+      { args: ['fingerprint'], expectMissing: /Missing <pubKeys> for fingerprint/ },
+      { args: ['inspect'], expectMissing: /Missing <input> for inspect/ },
+      { args: ['unwrap-share', 'a.pqseal', 'a.priv.json'], expectMissing: /Missing <out\.pqshare> for unwrap-share/ },
+      { args: ['combine', 'a.pqseal'], expectMissing: /Missing <shares> for combine/ },
+      { args: ['run', '.env.pqseal', 'a.priv.json'], expectMissing: /Missing -- <cmd> for run/ },
+    ];
+
+    for (const c of cases) {
+      const res = runCli(c.args, { cwd: tmpDir });
+      assert.equal(res.status, 1, `Expected exit code 1 for [${c.args.join(' ')}]`);
+      assert.match(res.stderr, c.expectMissing);
+      assert.match(res.stderr, /Usage: pq-seal /);
+      assert.match(res.stderr, /pq-seal --help/);
+      assert.ok(!res.stdout.includes('Post-Quantum Threshold Secret Sealing'), 'must not print full help to stdout');
+      assert.ok(!res.stderr.includes('Post-Quantum Threshold Secret Sealing'), 'must not print full help to stderr');
+    }
+
+    console.log('[PASS] CLI 7: Missing arguments emit short specific errors with --help hint');
+  }
+
   console.log('\nAll pq-seal CLI security hardening tests passed successfully.');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
