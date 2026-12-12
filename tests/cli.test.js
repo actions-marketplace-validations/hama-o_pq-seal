@@ -47,6 +47,9 @@ try {
     const hRes = runCli(['--help'], { cwd: tmpDir });
     assert.equal(hRes.status, 0);
     assert.match(hRes.stdout, /--passphrase-file/);
+    assert.match(hRes.stdout, /pq-seal decrypt .*--verify.*--max-age.*--min-signed-at/);
+    assert.match(hRes.stdout, /pq-seal verify .*--max-age.*--min-signed-at/);
+    assert.match(hRes.stdout, /pq-seal run .*--verify.*--only.*--no-override.*--allow-dangerous-env/);
     console.log('[PASS] CLI 1: --version and --help output verified');
   }
 
