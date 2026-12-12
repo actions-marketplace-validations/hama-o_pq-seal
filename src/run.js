@@ -62,12 +62,10 @@ export function buildSpawnSpec(
         'Refusing to run Windows .cmd/.bat whose resolved path contains shell metacharacters (& | < > ^ " % ! CR LF).'
       );
     }
-    const allTokens = [resolvedCmd, ...args];
-    const cmdLine = allTokens.map((t) => (t === '' || /\s/.test(t) ? `"${t}"` : t)).join(' ');
     return {
       file: 'cmd.exe',
-      args: ['/d', '/s', '/c', `"${cmdLine}"`],
-      options: { windowsVerbatimArguments: true },
+      args: ['/d', '/c', 'call', resolvedCmd, ...args],
+      options: {},
     };
   }
   return { file: command, args, options: {} };

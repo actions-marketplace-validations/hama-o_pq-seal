@@ -301,8 +301,8 @@ async function runTests() {
     fs.writeFileSync(fakeToolCmd, '@echo off\r\n', 'utf8');
     const winSpec = buildSpawnSpec('tool.cmd', ['run', 'hello world'], 'win32', `.;${fakeBinDir}`);
     assert.equal(winSpec.file, 'cmd.exe');
-    assert.deepEqual(winSpec.args, ['/d', '/s', '/c', `""${path.resolve(fakeToolCmd)}" run "hello world""`]);
-    assert.equal(winSpec.options.windowsVerbatimArguments, true);
+    assert.deepEqual(winSpec.args, ['/d', '/c', 'call', path.resolve(fakeToolCmd), 'run', 'hello world']);
+    assert.deepEqual(winSpec.options, {});
     // Reject bare .cmd not present in PATH (blocks CWD hijacking even if "." is in PATH)
     assert.throws(
       () => buildSpawnSpec('decoy-cwd.cmd', ['arg'], 'win32', '.;'),
@@ -319,7 +319,7 @@ async function runTests() {
     }
 
     if (process.platform === 'win32') {
-      const batPath = path.join(tmpDir, 'echo-secret.cmd');
+      const batPath = path.join(fakeBinDir, 'echo-secret.cmd');
       fs.writeFileSync(batPath, '@echo off\r\necho %SINGLE_QUOTED%:%1:%~2\r\n', 'utf8');
       const batOut = runCli([
         'run', envSealedPath, `${alicePrivPath},${bobPrivPath}`, '--only', 'SINGLE_QUOTED', '--',
