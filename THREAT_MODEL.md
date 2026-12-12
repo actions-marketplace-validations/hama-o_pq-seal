@@ -15,6 +15,10 @@ This document defines what `pq-seal` is designed to protect against, what it exp
 | **Web UI Supply-Chain & Exfiltration** | Zero third-party CDNs; `@noble/*` is bundled locally with reproducible CI diff checks. Strict CSP (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'`). |
 | **Cross-File Share Replay & Duplicate Share Forgery** | Each `.pqshare` envelope binds `headerSha256` and `format`; `combine` rejects mismatched headers, duplicate `custodianId`, and duplicate/zero Shamir `x` coordinates. |
 | **Stale or Replayed Signatures** | Optional `--max-age` and `--min-signed-at` policies enforce freshness on `pq-seal-v3` signed timestamps and reject legacy `v2` signatures. |
+| **Plaintext `.env` Sprawl on Disk** | `pq-seal run` decrypts `.env.pqseal` directly in memory into the child process environment (scrubbing `PQ_SEAL_PASSPHRASE`), avoiding plaintext `.env` files on disk. |
+| **Accidental Commit of Unsealed Secrets** | `pq-seal pre-commit` inspects staged git blobs and blocks unsealed `.env`, tampered `.env.pqseal`, and unencrypted `.pqshare` files. |
+
+pq-seal run blocks execution-hijacking variables (NODE_OPTIONS, LD_PRELOAD, PATH, etc.) by default unless --allow-dangerous-env is passed, and supports --verify for TOCTOU-safe signature checks. Note that child process environment variables remain readable by processes running as the same OS user (e.g., /proc/<pid>/environ on Linux).
 
 ## 2. Explicit Non-Goals & Out-of-Scope Threats
 
@@ -44,7 +48,7 @@ This document defines what `pq-seal` is designed to protect against, what it exp
 When custodians unwrap Shamir shares on separate machines and transport them to a combiner host (`pq-seal unwrap-share` -> `pq-seal combine`), the following additional threats apply:
 
 1. **Share Interception in Transit:**
-   Each unwrapped share file (`type: "pq-seal-share", version: "pq-seal-v3" `) contains raw Shamir share material for a single file's DEK. If an attacker intercepts `M` unwrapped shares (or `M-1` shares plus compromises one custodian), they can reconstruct the DEK and decrypt the target file. **Mitigation:** Transmit `.pqshare` files over end-to-end encrypted channels (e.g., Signal, SSH/SCP, or encrypted USB), enforce `0600` permissions, and securely delete shares immediately after `combine`.
+   Each unwrapped share file (`type: "pq-seal-share", version: "pq-seal-v3" `) contains raw Shamir share material for a single file's DEK. If an attacker intercepts `M` unwrapped shares (or `M-1` shares plus compromises one custodian), they can reconstruct the DEK and decrypt the target file. **Mitigation:** Protect `.pqshare` files with a passphrase (`--protect` or `--share-passphrase-file`, which encrypts the share via `scrypt` + `AES-256-GCM` with header-bound AAD), transmit them over end-to-end encrypted channels, enforce `0600` permissions, and delete them immediately after `combine`.
 2. **Cross-File Share Mixing / Replay:**
    An attacker might feed shares unwrapped for File A into a `combine` operation for File B. **Mitigation:** Every `.pqshare` envelope binds `headerSha256` (and `format`) to the exact sealed file header; `combine` rejects any share whose `headerSha256` does not match the target file.
 3. **Combiner Host Compromise:**

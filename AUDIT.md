@@ -1,8 +1,8 @@
-# pq-seal v3.11.0 — Security Self-Audit, Findings & Architecture Review
+# pq-seal v3.12.0 — Security Self-Audit, Findings & Architecture Review
 
 > **Status:** Internal Security Self-Audit + Adversarial Review + Automated Static Analysis (Not an independent third-party cryptographic audit).
 > **Protocol:** `pq-seal-v3` (with backward-compatible read/decrypt/verify support for legacy `pq-seal-v2`).
-> **Scope:** `src/keys.js`, `src/stream.js`, `src/shamir.js`, `src/signatures.js`, `src/env.js`, `src/rotate.js`, `src/inspect.js`, `src/shares.js`, `src/cli.js`, `docs/index.html`, `docs/vendor/noble-bundle.js`, `action.yml`, `.github/workflows/ci.yml`.
+> **Scope:** `src/keys.js`, `src/stream.js`, `src/shamir.js`, `src/signatures.js`, `src/env.js`, `src/rotate.js`, `src/inspect.js`, `src/shares.js`, `src/cli.js`, `docs/index.html`, `docs/vendor/noble-bundle.js`, `action.yml`, `.github/workflows/ci.yml`, `src/shares.js`, `src/precommit.js`, `src/run.js`.
 
 ## 1. Cryptographic & Security Controls Verification
 
@@ -25,6 +25,9 @@
 | **Overwrite & Passphrase Hardening (`v3.10.0`)** | Refuses to overwrite existing output files unless `--force` is passed; enforces 8-char minimum passphrase on `keygen`/`keygen-sign`; standardizes `0o600` on `stdin` temp files | Verified (`tests/v310-hardening.test.js`) |
 | **Cross-Device Share Transport (`v3.11.0`)** | `src/shares.js` binds `.pqshare` envelopes to `headerSha256` and `format`, rejects duplicate `custodianId` and Shamir `x` coordinates, writes `0o600`/`wx`, and delegates decryption via `precomputedDek` | Verified (`tests/v311-shares-time.test.js`) |
 | **Signature Timestamp Policy (`v3.11.0`)** | Enforces `--max-age` and `--min-signed-at` on `pq-seal-v3` signatures, rejects >60s future clock skew, and rejects legacy `v2` signatures where `signedAt` is unsigned | Verified (`tests/v311-shares-time.test.js`) |
+| **In-Memory Execution (`pq-seal run`, `v3.12.0`)** | Unseals `.env.pqseal` directly in memory, injects variables into child process (`shell: false`), scrubs `PQ_SEAL_PASSPHRASE` from child env, forwards `SIGINT`/`SIGTERM`, and never writes plaintext `.env` to disk | Verified (`tests/v312-run-sharepass.test.js`) |
+| **Passphrase-Protected `.pqshare` (`v3.12.0`)** | Encrypts unwrapped share envelopes (`pq-seal-share-encrypted`) using `scrypt` (`N=32768, r=8, p=1`) + `AES-256-GCM` with AAD binding `format`, `headerSha256`, `custodianId`, and `threshold` (min 8-char passphrase) | Verified (`tests/v312-run-sharepass.test.js`) |
+| **Git Pre-Commit Guard (`v3.12.0`)** | `src/precommit.js` inspects staged git blobs (`git cat-file blob :path`) to block unsealed `.env`, tampered `.env.pqseal`, and unencrypted `.pqshare` files before commit | Verified (`tests/v312-run-sharepass.test.js`) |
 
 ## 2. Security Review Findings & Remediations History
 
@@ -46,8 +49,7 @@ The following issues were identified through adversarial self-testing, external 
 | **F-12** | Medium | **Web UI `'unsafe-inline'` CSP & CLI/Web protocol drift risk:** Inline `<script>` and `<style>` blocks required `'unsafe-inline'` in CSP, and browser crypto logic lacked automated cross-compatibility tests against the CLI. | Extracted DOM-free `docs/pqseal-web.js`, UI controller `docs/app.js`, and `docs/styles.css`; tightened CSP to `script-src 'self'; style-src 'self'` with zero `'unsafe-inline'`, added `100 MiB` browser file limit and `tests/web-interop.test.js` in CI. | `v3.9.0` 
 | **F-13** | Medium | **`.env` escaped-quote smuggling, FIFO 0-byte loss, `decrypt --verify` to `stdout`, and hardcoded Web UI demo password:** Escaped quotes bypassed `hasUnclosedQuote`, non-regular Unix FIFOs encrypted as 0 bytes, `stdout` output weakened TOCTOU verification, and Web UI used a static demo passphrase. | Fixed `hasUnclosedQuote` across `'`, `"`, and `` ` ``; routed non-regular files sequentially; blocked `decrypt --verify` with `-` (`stdout`); generated random per-session Web UI demo passphrases (`tests/hardening-v391.test.js`). | `v3.9.1` |
 | **F-14** | Low | **Silent file overwrites, weak keygen passphrases, and macOS FIFO hangs:** Output files could be overwritten without intent, short passphrases were accepted on keygen, and mixed `FileHandle`/stream reads hung on macOS FIFOs and `/dev/fd/*`. | Enforced `--force` for overwrites, 8-char minimum passphrase on `keygen`/`keygen-sign`, and sequential `FileHandle.read(..., null)` for non-regular files (`tests/v310-hardening.test.js`). | `v3.10.0` |
-| **F-15** | Medium | **Browser `.env` escaped-quote fail-closed parity gap:** F-13 hardened `hasUnclosedQuote` in `src/env.js` for `'`, `"`, and `` ` ``, but `docs/pqseal-web.js` still used a naive `indexOf` for single quotes and backticks. An escaped quote such as `KEY='abc\'` was therefore treated as closed by the Web UI and accepted for sealing, while the CLI rejected the same input as an unclosed quote. This breaks fail-closed parity and can create a `dotenv` multiline/line-injection differential between Web-sealed and CLI-sealed `.env` files (issue #5, review areas 2 and 4). | Made the Web `hasUnclosedQuote` escape-aware for all three quote delimiters, mirroring `src/env.js`, and added a CLI/Web parser-parity regression in `tests/web-interop.test.js`. | `v3.9.1` review round (unreleased) |
-
+| **F-15** | Medium | **Browser `.env` escaped-quote fail-closed parity gap:** F-13 hardened `hasUnclosedQuote` in `src/env.js` for `'`, `"`, and `` ` ``, but `docs/pqseal-web.js` still used a naive `indexOf` for single quotes and backticks. An escaped quote such as `KEY='abc\'` was therefore treated as closed by the Web UI and accepted for sealing, while the CLI rejected the same input as an unclosed quote. This breaks fail-closed parity and can create a `dotenv` multiline/line-injection differential between Web-sealed and CLI-sealed `.env` files (issue #5, review areas 2 and 4). | Made the Web `hasUnclosedQuote` escape-aware for all three quote delimiters, mirroring `src/env.js`, and added a CLI/Web parser-parity regression in `tests/web-interop.test.js`. | `v3.12.0` (PR #7 by `@flaviomartil`) |
 
 ## 3. Known Limitations & Honest Disclosure
 
@@ -69,3 +71,5 @@ The following issues were identified through adversarial self-testing, external 
 - Audit browser-to-CLI binary & `.env` interoperability and local vendored bundle integrity in `docs/index.html`.
 - Audit `src/shares.js` for `headerSha256`/`format` binding, duplicate `custodianId` and Shamir `x` coordinate rejection, and `precomputedDek` zeroization.
 - Audit signature timestamp enforcement (`parseDurationMs`, `--max-age`, `--min-signed-at`, future clock-skew limit, and `v2` rejection) in `src/signatures.js`.
+- Audit `src/shares.js` passphrase-protected share encryption (`buildShareAtRestAAD`, `encryptShareEnvelope`, `decryptShareEnvelope`) and `src/run.js` child environment scrubbing (`PQ_SEAL_PASSPHRASE`).
+- Audit `src/precommit.js` staged-blob inspection and hook installation overwrite guard.

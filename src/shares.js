@@ -6,6 +6,7 @@ import {
   LEGACY_PROTOCOL_VERSION,
   unwrapSecret,
   assertBase64ByteLength,
+  validateScryptParams,
 } from './keys.js';
 import { combineShares } from './shamir.js';
 import {
@@ -25,7 +26,104 @@ import {
 
 const AUTH_TAG_LEN = 16;
 const SUITE_NAME = 'ML-KEM-768+X25519+AES-256-GCM';
+const SCRYPT_PARAMS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const MIN_SHARE_PASSPHRASE_LENGTH = 8;
 
+function buildShareAtRestAAD(meta) {
+  return Buffer.from(
+    `${PROTOCOL_VERSION}:share:scrypt-aes256gcm:${meta.format}:${meta.headerSha256}:${meta.custodianId}:${meta.threshold.m}:${meta.threshold.n}`,
+    'utf8'
+  );
+}
+
+export function encryptShareEnvelope(shareEnvelope, passphrase) {
+  if (!shareEnvelope || shareEnvelope.type !== 'pq-seal-share') {
+    throw new Error('Expected an unencrypted pq-seal-share envelope.');
+  }
+  if (
+    !shareEnvelope.threshold ||
+    !Number.isInteger(shareEnvelope.threshold.m) ||
+    !Number.isInteger(shareEnvelope.threshold.n)
+  ) {
+    throw new Error('Share envelope is missing threshold.');
+  }
+  if (typeof passphrase !== 'string' || passphrase.length < MIN_SHARE_PASSPHRASE_LENGTH) {
+    throw new Error(`Share passphrase must be at least ${MIN_SHARE_PASSPHRASE_LENGTH} characters long.`);
+  }
+  const expectedLen = shareEnvelope.threshold.n === 1 ? 32 : 33;
+  const rawShare = assertBase64ByteLength(shareEnvelope.share, expectedLen, 'shareEnvelope.share');
+  const salt = crypto.randomBytes(32);
+  const iv = crypto.randomBytes(12);
+  const kek = crypto.scryptSync(passphrase, salt, 32, SCRYPT_PARAMS);
+
+  try {
+    const cipher = crypto.createCipheriv('aes-256-gcm', kek, iv);
+    cipher.setAAD(buildShareAtRestAAD(shareEnvelope));
+    const ciphertext = Buffer.concat([cipher.update(rawShare), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return {
+      version: PROTOCOL_VERSION,
+      type: 'pq-seal-share-encrypted',
+      format: shareEnvelope.format,
+      headerSha256: shareEnvelope.headerSha256,
+      custodianId: shareEnvelope.custodianId,
+      threshold: shareEnvelope.threshold,
+      kdf: { name: 'scrypt', N: SCRYPT_PARAMS.N, r: SCRYPT_PARAMS.r, p: SCRYPT_PARAMS.p },
+      salt: salt.toString('base64'),
+      iv: iv.toString('base64'),
+      authTag: authTag.toString('base64'),
+      ciphertext: ciphertext.toString('base64'),
+    };
+  } finally {
+    rawShare.fill(0);
+    kek.fill(0);
+  }
+}
+
+export function decryptShareEnvelope(encShareEnvelope, passphrase) {
+  if (!encShareEnvelope || encShareEnvelope.type !== 'pq-seal-share-encrypted') {
+    throw new Error('Expected an encrypted pq-seal-share-encrypted envelope.');
+  }
+  if (typeof passphrase !== 'string' || passphrase.length === 0) {
+    throw new Error(`Passphrase is required to unlock share for "${encShareEnvelope.custodianId || 'unknown'}".`);
+  }
+  const scryptOpts = validateScryptParams(encShareEnvelope.kdf);
+  const salt = assertBase64ByteLength(encShareEnvelope.salt, 32, 'share.salt');
+  const iv = assertBase64ByteLength(encShareEnvelope.iv, 12, 'share.iv');
+  const authTag = assertBase64ByteLength(encShareEnvelope.authTag, 16, 'share.authTag');
+  if (typeof encShareEnvelope.ciphertext !== 'string' || encShareEnvelope.ciphertext.length === 0) {
+    throw new Error('Missing share.ciphertext.');
+  }
+  const ciphertext = Buffer.from(encShareEnvelope.ciphertext, 'base64');
+  const kek = crypto.scryptSync(passphrase, salt, 32, scryptOpts);
+
+  let plaintext;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', kek, iv);
+    decipher.setAAD(buildShareAtRestAAD(encShareEnvelope));
+    decipher.setAuthTag(authTag);
+    plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const expectedLen = encShareEnvelope.threshold?.n === 1 ? 32 : 33;
+    if (plaintext.length !== expectedLen) {
+      throw new Error(`Invalid decrypted share length (${plaintext.length}, expected ${expectedLen}).`);
+    }
+    return {
+      version: encShareEnvelope.version,
+      type: 'pq-seal-share',
+      format: encShareEnvelope.format,
+      headerSha256: encShareEnvelope.headerSha256,
+      custodianId: encShareEnvelope.custodianId,
+      threshold: encShareEnvelope.threshold,
+      share: plaintext.toString('base64'),
+    };
+  } catch (err) {
+    if (err.message.startsWith('Invalid decrypted share length')) throw err;
+    throw new Error(`Failed to unlock share for "${encShareEnvelope.custodianId || 'unknown'}": invalid passphrase or tampered share.`);
+  } finally {
+    if (plaintext) plaintext.fill(0);
+    kek.fill(0);
+  }
+}
 async function readExact(handle, length, position) {
   const buf = Buffer.allocUnsafe(length);
   let totalRead = 0;
@@ -132,7 +230,7 @@ async function parseSealedFileMeta(filePath) {
   }
 }
 
-export async function unwrapShareFromFile(inputPath, unlockedKey) {
+export async function unwrapShareFromFile(inputPath, unlockedKey, options = {}) {
   if (!unlockedKey || !unlockedKey.id) throw new Error('Unlocked private key is required.');
   const meta = await parseSealedFileMeta(inputPath);
   const rec = meta.headerObj.recipients.find((r) => r.id === unlockedKey.id);
@@ -150,15 +248,18 @@ export async function unwrapShareFromFile(inputPath, unlockedKey) {
   const shareB64 = secret.toString('base64');
   secret.fill(0);
 
-  return {
-    version: PROTOCOL_VERSION,
-    type: 'pq-seal-share',
-    format: meta.format,
-    headerSha256: meta.headerSha256,
-    custodianId: unlockedKey.id,
-    threshold: { m: meta.m, n: meta.n },
-    share: shareB64,
-  };
+  const envelope = {
+  version: PROTOCOL_VERSION,
+  type: 'pq-seal-share',
+  format: meta.format,
+  headerSha256: meta.headerSha256,
+  custodianId: unlockedKey.id,
+  threshold: { m: meta.m, n: meta.n },
+  share: shareB64,
+};
+return options.sharePassphrase !== undefined
+  ? encryptShareEnvelope(envelope, options.sharePassphrase)
+  : envelope;
 }
 
 /**
@@ -176,7 +277,7 @@ export async function verifyShareForFile(inputPath, unlockedKey) {
   };
 }
 
-export async function combineSharesAndDecryptFile(inputPath, shareEnvelopes, outputPath) {
+export async function combineSharesAndDecryptFile(inputPath, shareEnvelopes, outputPath, options = {}) {
   if (path.resolve(inputPath) === path.resolve(outputPath)) {
     throw new Error('Input and output paths must be different.');
   }
@@ -196,8 +297,27 @@ export async function combineSharesAndDecryptFile(inputPath, shareEnvelopes, out
   let dek;
 
   try {
-    // Uses the first M validated shares
-    for (const env of shareEnvelopes.slice(0, meta.m)) {
+        // Uses the first M validated shares
+    const passList = Array.isArray(options.sharePassphrases)
+      ? options.sharePassphrases
+      : typeof options.sharePassphrases === 'string'
+        ? [options.sharePassphrases]
+        : [];
+    let encIdx = 0;
+
+    for (const rawEnv of shareEnvelopes.slice(0, meta.m)) {
+      let env = rawEnv;
+      if (env && env.type === 'pq-seal-share-encrypted') {
+        const pass = passList.length === 1 ? passList[0] : passList[encIdx];
+        encIdx++;
+        if (!pass) {
+          throw new Error(
+            `Share from "${env.custodianId || 'unknown'}" is passphrase-protected. Provide sharePassphrases.`
+          );
+        }
+        env = decryptShareEnvelope(env, pass);
+      }
+
       if (!env || env.type !== 'pq-seal-share') {
         throw new Error('Invalid share file: expected type "pq-seal-share".');
       }

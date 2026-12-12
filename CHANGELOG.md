@@ -2,6 +2,15 @@
 
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
+## [3.12.0] - 2026-12-12
+### Added
+- **In-Memory Execution (`pq-seal run`, `src/run.js`):** Decrypts `.env.pqseal` directly in memory and injects variables into a child process (`-- <cmd> [args...]`) without writing plaintext `.env` files to disk; scrubs `PQ_SEAL_PASSPHRASE` from the child environment, supports `--no-override`, and forwards `SIGINT`/`SIGTERM` and exit codes.
+- **Passphrase-Protected `.pqshare` Files (`src/shares.js`, `src/cli.js`):** Added `--protect`, `--share-passphrase-file`, and `--share-passphrase` to `unwrap-share` and `combine`, encrypting share envelopes (`pq-seal-share-encrypted`) via `scrypt` + `AES-256-GCM` with AAD bound to `format`, `headerSha256`, `custodianId`, and `threshold` (backward-compatible with plain `.pqshare` files).
+- **Git Pre-Commit Guard (`pq-seal pre-commit`, `src/precommit.js`):** Inspects staged git blobs (`git cat-file blob`) or explicit paths to block unsealed `.env`, tampered `.env.pqseal`, and unencrypted `.pqshare` files; supports `--install [--force]` to write `.git/hooks/pre-commit`.
+- **TypeScript Definitions & Tests:** Updated `index.d.ts` for all `v3.11.0`/`v3.12.0` APIs and added `tests/v312-run-sharepass.test.js`.
+### Security
+- **Web UI `.env` Escaped-Quote Parity (`F-15`):** Updated `hasUnclosedQuote` in `docs/pqseal-web.js` to handle backslash-escaped quotes across `'`, `"`, and `` ` `` matching `src/env.js`, and added `WebInterop 5` parity tests in `tests/web-interop.test.js`. Thanks to `@flaviomartil` (PR #7)!
+
 ## [3.11.0] - 2026-12-12
 ### Added
 - **Cross-Device Share Transport (`src/shares.js`, `src/cli.js`):** Added `unwrap-share`, `verify-share`, and `combine` commands for both binary `.pqseal` and `.env.pqseal` files, binding each `.pqshare` envelope to `headerSha256` and `format`, rejecting duplicate `custodianId` or Shamir `x` coordinates, and delegating decryption via `precomputedDek` without duplicating crypto loops.

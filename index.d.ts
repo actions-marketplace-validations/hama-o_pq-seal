@@ -107,6 +107,8 @@ export interface EncryptStreamResult {
 export interface DecryptFileStreamOptions {
   /** Optional expected 64-char hex or 32-byte Buffer SHA-256 of the ciphertext (TOCTOU guard). */
   expectedSha256?: string | Buffer;
+  /** Optional pre-reconstructed 32-byte DEK (used internally by share combine). */
+  precomputedDek?: Buffer;
   /** Optional detached signature + public key verified against the in-pass ciphertext digest before rename. */
   verify?: {
     sigEnvelope: SignatureEnvelope;
@@ -281,15 +283,26 @@ export declare function signFileStream(
   inputPath: string,
   unlockedSigningKey: UnlockedSigningKey
 ): Promise<SignatureEnvelope>;
+export interface VerifyTimeOptions {
+  maxAgeMs?: number;
+  minSignedAt?: string | number | Date;
+  nowMs?: number;
+}
+
+export declare function parseDurationMs(input: string | number): number;
+
 export declare function verifyDigestSignature(
   actualDigest: Buffer,
   signatureEnvelope: SignatureEnvelope,
-  signingPublicKey: SigningPublicKey
+  signingPublicKey: SigningPublicKey,
+  options?: VerifyTimeOptions
 ): VerifyResult;
+
 export declare function verifyFileStream(
   inputPath: string,
   signatureEnvelope: SignatureEnvelope,
-  signingPublicKey: SigningPublicKey
+  signingPublicKey: SigningPublicKey,
+  options?: VerifyTimeOptions
 ): Promise<VerifyResult>;
 
 // --- .env Value-Only Sealing & Rotation ---
@@ -299,9 +312,14 @@ export declare function sealEnvContent(
   options?: ThresholdOptions
 ): SealEnvContentResult;
 
+export interface UnsealEnvOptions {
+  precomputedDek?: Buffer;
+}
+
 export declare function unsealEnvContent(
   sealedContent: string,
-  unlockedKeys: UnlockedPrivateKey | UnlockedPrivateKey[]
+  unlockedKeys: UnlockedPrivateKey | UnlockedPrivateKey[],
+  options?: UnsealEnvOptions
 ): UnsealEnvContentResult;
 
 export declare function sealEnvFile(
@@ -314,7 +332,8 @@ export declare function sealEnvFile(
 export declare function unsealEnvFile(
   inputPath: string,
   outputPath: string,
-  unlockedKeys: UnlockedPrivateKey | UnlockedPrivateKey[]
+  unlockedKeys: UnlockedPrivateKey | UnlockedPrivateKey[],
+  options?: UnsealEnvOptions
 ): Promise<UnsealEnvFileResult>;
 
 export declare function rotateEnvContent(
@@ -381,3 +400,142 @@ export declare function decryptStream(
   writable: NodeJS.WritableStream,
   unlockedKeys: UnlockedPrivateKey | UnlockedPrivateKey[]
 ): Promise<DecryptStreamResult>;
+// --- Cross-Device Share Transport (v3.11.0 / v3.12.0) ---
+export interface ShareEnvelope {
+  version: string;
+  type: 'pq-seal-share';
+  format: string;
+  headerSha256: string;
+  custodianId: string;
+  threshold: ThresholdPolicy;
+  share: string;
+}
+
+export interface EncryptedShareEnvelope {
+  version: string;
+  type: 'pq-seal-share-encrypted';
+  format: string;
+  headerSha256: string;
+  custodianId: string;
+  threshold: ThresholdPolicy;
+  kdf: ScryptKdfParams;
+  salt: string;
+  iv: string;
+  authTag: string;
+  ciphertext: string;
+}
+
+export type AnyShareEnvelope = ShareEnvelope | EncryptedShareEnvelope;
+
+export interface UnwrapShareOptions {
+  /** Optional passphrase (>= 8 chars) to encrypt the .pqshare envelope at rest. */
+  sharePassphrase?: string;
+}
+
+export interface VerifyShareResult {
+  valid: boolean;
+  custodianId: string;
+  format: string;
+  headerSha256: string;
+  threshold: ThresholdPolicy;
+}
+
+export interface CombineSharesOptions {
+  /** Passphrase(s) for passphrase-protected .pqshare envelopes. */
+  sharePassphrases?: string | string[];
+}
+
+export interface CombineSharesResult {
+  format: string;
+  threshold: ThresholdPolicy;
+  bytesDecrypted?: number;
+  chunks?: number;
+  decryptedCount?: number;
+  fileSha256?: string;
+}
+
+export declare function unwrapShareFromFile(
+  inputPath: string,
+  unlockedKey: UnlockedPrivateKey,
+  options?: UnwrapShareOptions
+): Promise<AnyShareEnvelope>;
+
+export declare function verifyShareForFile(
+  inputPath: string,
+  unlockedKey: UnlockedPrivateKey
+): Promise<VerifyShareResult>;
+
+export declare function encryptShareEnvelope(
+  shareEnvelope: ShareEnvelope,
+  passphrase: string
+): EncryptedShareEnvelope;
+
+export declare function decryptShareEnvelope(
+  encShareEnvelope: EncryptedShareEnvelope,
+  passphrase: string
+): ShareEnvelope;
+
+export declare function combineSharesAndDecryptFile(
+  inputPath: string,
+  shareEnvelopes: AnyShareEnvelope[],
+  outputPath: string,
+  options?: CombineSharesOptions
+): Promise<CombineSharesResult>;
+
+// --- In-Memory Process Execution (pq-seal run, v3.12.0) ---
+export interface RunWithSealedEnvOptions {
+  baseEnv?: NodeJS.ProcessEnv;
+  override?: boolean;
+  stdio?: 'inherit' | 'pipe' | 'ignore' | Array<'inherit' | 'pipe' | 'ignore'>;
+  allowDangerousEnv?: boolean;
+  verify?: {
+    sigEnvelope: SignatureEnvelope;
+    signerPubKey: SigningPublicKey;
+    timeOptions?: VerifyTimeOptions;
+  };
+}
+
+export interface RunWithSealedEnvResult {
+  code: number;
+  signal: NodeJS.Signals | null;
+  decryptedCount: number;
+  threshold: ThresholdPolicy;
+}
+
+export declare function parseEnvValues(plaintextContent: string): Record<string, string>;
+
+export declare function runWithSealedEnv(
+  inputPath: string,
+  unlockedKeys: UnlockedPrivateKey | UnlockedPrivateKey[],
+  command: string,
+  args?: string[],
+  options?: RunWithSealedEnvOptions
+): Promise<RunWithSealedEnvResult>;
+
+// --- Git Pre-Commit Guard (v3.12.0) ---
+export interface CommitViolation {
+  file: string;
+  reason: string;
+}
+
+export interface CommitCheckResult {
+  ok: boolean;
+  checkedCount: number;
+  violations: CommitViolation[];
+}
+
+export interface InstallPreCommitHookOptions {
+  force?: boolean;
+}
+
+export declare function classifyCommitPath(filePath: string): 'env' | 'share' | 'privkey' | null;
+export declare function checkContentForCommit(
+  filePath: string,
+  contentBuffer: Buffer
+): CommitViolation | null;
+export declare function checkFilesForCommit(filePaths: string[]): CommitCheckResult;
+export declare function checkStagedGitFiles(cwd?: string): CommitCheckResult;
+export declare function installPreCommitHook(
+  cwd?: string,
+  options?: InstallPreCommitHookOptions
+): string;

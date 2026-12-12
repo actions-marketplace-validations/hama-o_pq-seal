@@ -7,6 +7,7 @@ import {
   unlockPrivateKey,
   encryptStream,
   decryptStream,
+  runWithSealedEnv,
   encryptFileStream,
   decryptFileStream,
   generateSigningKeypair,
@@ -26,10 +27,14 @@ import {
   unwrapShareFromFile,
   verifyShareForFile,
   combineSharesAndDecryptFile,
+  decryptShareEnvelope,
+  checkFilesForCommit,
+  installPreCommitHook,
+  checkStagedGitFiles,
   MAX_ENV_FILE_SIZE,
 } from './crypto.js';
 
-const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force']);
+const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env']);
 const MIN_PASSPHRASE_LENGTH = 8;
 
 function assertOutputPathAvailable(outputPath, force = false) {
@@ -60,9 +65,11 @@ Usage:
   pq-seal verify <file> <sig.pqsig> <signPubKey> [--expect-fp <sha256>]
   pq-seal inspect <file> [--json]
   pq-seal fingerprint <pubKey1[,pubKey2,...]> [--json]
-  pq-seal unwrap-share <file.pqseal|env.pqseal> <privKey> <out.pqshare> [--passphrase-file <file>]
+  pq-seal unwrap-share <file.pqseal|env.pqseal> <privKey> <out.pqshare> [--passphrase-file <file>] [--protect | --share-passphrase-file <file>] [--force]
   pq-seal verify-share <file.pqseal|env.pqseal> <privKey> [--passphrase-file <file>]
-  pq-seal combine <file.pqseal|env.pqseal> <share1,share2[,...]> <out> [--force]
+  pq-seal combine <file.pqseal|env.pqseal> <share1,share2[,...]> <out> [--share-passphrase-file <f1[,f2,...]>] [--force]
+  pq-seal run <in.env.pqseal> <privKey1[,privKey2,...]> [--passphrase-file <f1[,f2,...]>] [--verify <signPub> [--sig <file.pqsig>]] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]
+  pq-seal pre-commit [file1 file2...] [--install [--force]]
 
   Key verification:
   Use --expect-fp <fp1[,fp2,...]> with encrypt, seal-env, rotate, rotate-env, verify, or decrypt --verify
@@ -102,8 +109,13 @@ function logInfo(msg, toStderr = false) {
 function parseFlags(rawArgs) {
   const positional = [];
   const flags = {};
+  let passthrough = [];
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
+    if (arg === '--') {
+      passthrough = rawArgs.slice(i + 1);
+      break;
+    }
     if (arg === '-') {
       positional.push(arg);
     } else if (arg === '-h') {
@@ -125,7 +137,7 @@ function parseFlags(rawArgs) {
       positional.push(arg);
     }
   }
-  return { positional, flags };
+  return { positional, flags, passthrough };
 }
 
 // Incremental non-TTY stdin line reader (never echoes back and supports multiple sequential prompts)
@@ -535,6 +547,65 @@ function loadPublicKeys(pubKeysArg) {
     .filter(Boolean)
     .map((p) => readBoundedJsonFile(p, 'public key file'));
 }
+async function resolveShareProtectPassphrase(flags, custodianId) {
+  if (flags['share-passphrase'] !== undefined && flags['share-passphrase-file'] !== undefined) {
+    throw new Error('Cannot specify both --share-passphrase and --share-passphrase-file.');
+  }
+  if (flags['share-passphrase-file'] !== undefined) {
+    return readPassphraseFile(flags['share-passphrase-file']);
+  }
+  if (flags['share-passphrase'] !== undefined) {
+    return flags['share-passphrase'];
+  }
+  if (flags.protect) {
+    if (process.env.PQ_SEAL_SHARE_PASSPHRASE) return process.env.PQ_SEAL_SHARE_PASSPHRASE;
+    return askPassphrase(`Enter passphrase to protect share for "${custodianId}": `);
+  }
+  return undefined;
+}
+
+async function unlockShareEnvelopes(shareEnvelopes, flags) {
+  if (flags['share-passphrase'] !== undefined && flags['share-passphrase-file'] !== undefined) {
+    throw new Error('Cannot specify both --share-passphrase and --share-passphrase-file.');
+  }
+  const encryptedCount = shareEnvelopes.filter((e) => e?.type === 'pq-seal-share-encrypted').length;
+  if (encryptedCount === 0) return shareEnvelopes;
+
+  const fileList = flags['share-passphrase-file'] !== undefined
+    ? flags['share-passphrase-file'].split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  if (fileList.length > 1 && fileList.length !== encryptedCount) {
+    throw new Error(`Expected 1 or ${encryptedCount} --share-passphrase-file(s), got ${fileList.length}.`);
+  }
+  const loadedFilePasses = fileList.map((p) => readPassphraseFile(p));
+
+  const rawPasses = flags['share-passphrase'] !== undefined ? flags['share-passphrase'].split(',') : [];
+  if (rawPasses.length > 1 && rawPasses.length !== encryptedCount) {
+    throw new Error(`Expected 1 or ${encryptedCount} --share-passphrase value(s), got ${rawPasses.length}.`);
+  }
+
+  let encIdx = 0;
+  const out = [];
+  for (const env of shareEnvelopes) {
+    if (env?.type !== 'pq-seal-share-encrypted') {
+      out.push(env);
+      continue;
+    }
+    let pass;
+    if (loadedFilePasses.length > 0) {
+      pass = loadedFilePasses.length === 1 ? loadedFilePasses[0] : loadedFilePasses[encIdx];
+    } else if (rawPasses.length > 0) {
+      pass = rawPasses.length === 1 ? rawPasses[0] : rawPasses[encIdx];
+    } else if (process.env.PQ_SEAL_SHARE_PASSPHRASE) {
+      pass = process.env.PQ_SEAL_SHARE_PASSPHRASE;
+    } else {
+      pass = await askPassphrase(`Enter passphrase to unlock share for "${env.custodianId || 'unknown'}": `);
+    }
+    encIdx++;
+    out.push(decryptShareEnvelope(env, pass));
+  }
+  return out;
+}
 function buildVerifyTimeOptions(flags) {
   const opts = {};
   if (flags['max-age'] !== undefined) opts.maxAgeMs = parseDurationMs(flags['max-age']);
@@ -554,7 +625,7 @@ async function main() {
       return;
     }
 
-    const { positional, flags } = parseFlags(rest);
+    const { positional, flags, passthrough } = parseFlags(rest);
     if (flags.version) {
       console.log(`pq-seal v${PKG_VERSION}`);
       return;
@@ -932,12 +1003,14 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    }
    assertOutputPathAvailable(outSharePath, flags.force);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
-   const shareEnv = await unwrapShareFromFile(inputFile, unlocked);
+   const sharePassphrase = await resolveShareProtectPassphrase(flags, unlocked.id);
+   const shareEnv = await unwrapShareFromFile(inputFile, unlocked, { sharePassphrase });
    await writeAtomicTextFile(outSharePath, JSON.stringify(shareEnv, null, 2), 0o600);
    console.log(
-     `[+] Unwrapped share for custodian "${sanitizeTerminalText(shareEnv.custodianId)}" ` +
-     `(${shareEnv.threshold.m}-of-${shareEnv.threshold.n}, ${shareEnv.format}) -> ${outSharePath}`
-   );
+  `[+] Unwrapped share for custodian "${sanitizeTerminalText(shareEnv.custodianId)}" ` +
+  `(${shareEnv.threshold.m}-of-${shareEnv.threshold.n}, ${shareEnv.format}` +
+  `${sharePassphrase ? ', passphrase-protected' : ''}) -> ${outSharePath}`
+);
  } else if (command === 'verify-share') {
    const [inputFile, privKeyPath] = positional;
    if (!inputFile || !privKeyPath) {
@@ -959,10 +1032,59 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    assertOutputPathAvailable(outputFile, flags.force);
    const sharePaths = sharesArg.split(',').map((s) => s.trim()).filter(Boolean);
    const shareEnvelopes = sharePaths.map((p) => readBoundedJsonFile(p, 'share file'));
-   const res = await combineSharesAndDecryptFile(inputFile, shareEnvelopes, outputFile);
+   const targetInfo = await inspectFile(inputFile);
+   const neededEnvelopes = shareEnvelopes.slice(0, targetInfo.threshold.m);
+   const readyShares = await unlockShareEnvelopes(neededEnvelopes, flags);
+   const res = await combineSharesAndDecryptFile(inputFile, readyShares, outputFile);
    console.log(
      `[+] Combined ${res.threshold.m}-of-${res.threshold.n} shares & decrypted ${inputFile} (${res.format}) -> ${outputFile}`
    );
+   } else if (command === 'run') {
+   const [inputFile, privKeysArg] = positional;
+   const [targetCmd, ...targetArgs] = passthrough;
+   if (!inputFile || !privKeysArg || !targetCmd) {
+     throw new Error(
+       'Usage: pq-seal run <in.env.pqseal> <privKeys> [--passphrase-file <files>] [--verify <signPub>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]'
+     );
+   }
+   if (!flags.verify && flags['expect-fp'] !== undefined) {
+     throw new Error('--expect-fp on run requires --verify <signPub>.');
+   }
+   let verifyOpt;
+   if (flags.verify) {
+     const sigPath = flags.sig || `${inputFile}.pqsig`;
+     const sigEnvelope = readBoundedJsonFile(sigPath, 'signature file');
+     const signPub = readBoundedJsonFile(flags.verify, 'signing public key file');
+     verifyExpectedFingerprints([signPub], flags['expect-fp']);
+     verifyOpt = {
+       sigEnvelope,
+       signerPubKey: signPub,
+       timeOptions: buildVerifyTimeOptions(flags),
+     };
+   }
+   const unlockedKeys = await unlockCustodianKeys(privKeysArg, flags);
+   const res = await runWithSealedEnv(inputFile, unlockedKeys, targetCmd, targetArgs, {
+     override: !flags['no-override'],
+     allowDangerousEnv: Boolean(flags['allow-dangerous-env']),
+     verify: verifyOpt,
+   });
+   if (res.code !== 0) process.exit(res.code);
+   } else if (command === 'pre-commit') {
+   if (flags.install) {
+     const hookPath = installPreCommitHook(process.cwd(), { force: Boolean(flags.force) });
+     console.log(`[+] Installed pq-seal pre-commit hook -> ${hookPath}`);
+     return;
+   }
+   const res = positional.length > 0
+     ? checkFilesForCommit(positional)
+     : checkStagedGitFiles(process.cwd());
+   if (!res.ok) {
+     for (const v of res.violations) {
+       console.error(`[!] BLOCKED (${sanitizeTerminalText(v.file)}): ${v.reason}`);
+     }
+     process.exit(1);
+   }
+   console.log(`[+] pre-commit check passed (${res.checkedCount} candidate file(s) verified).`);
     } else {
       showHelp();
     }

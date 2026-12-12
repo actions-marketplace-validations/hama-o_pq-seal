@@ -7,3 +7,6 @@ node_modules/
 # Allow immutable test fixtures
 !tests/fixtures/
 !tests/fixtures/**
+*.pqshare
+.*.tmp-*
+.DS_Store

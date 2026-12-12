@@ -24,7 +24,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
    Optional Detached Hybrid Signature (ML-DSA-65 / FIPS 204 + Ed25519, signed timestamp)
 ```
 
-## Key Features (v3.11.0)
+## Key Features (v3.12.0)
 - **M-of-N Post-Quantum Threshold Sealing:** Split recovery authority across `N` custodians requiring any `M` to cooperate (`2 <= M <= N <= 255`), using branchless, table-free `GF(2^8)` Shamir arithmetic.
 - **Hardened Hybrid KEM (`pq-seal-v3`):** Combines `ML-KEM-768 + X25519` with X-Wing-style transcript hashing (`ephPub || recPub || pqCt || recPqPub`) and header-context AAD binding, with immutable `v3.7.0` fixtures verifying backward compatibility for legacy `pq-seal-v2` files.
 - **TOCTOU-Safe Hybrid Signatures (`ML-DSA-65 + Ed25519`):** Supports **Encrypt-then-Sign** and **Verify-then-Decrypt** with mandatory `signerId` matching, authenticated `signedAt` timestamps, and in-pass ciphertext `SHA-256` verification before atomic `fsync`/`rename`.
@@ -37,6 +37,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
 - **TypeScript, Supply-Chain & CI/CD Ready:** Ships with CI-verified `index.d.ts`, deterministic KATs in `SPEC.md`, SHA-pinned GitHub Actions, OIDC Trusted Publishing (`npm publish --provenance`), and an official GitHub Action executing from its pinned lockfile.
 - **Cross-Device Share Transport (`unwrap-share`, `verify-share`, `combine`):** Custodians can unwrap or verify their Shamir share on separate machines without sharing long-term private keys, with `headerSha256` replay binding and duplicate-coordinate protection.
 - **Signature Freshness & Overwrite Guards:** Enforce `--max-age` / `--min-signed-at` on `v3` signatures, require `--force` before overwriting existing output files, and enforce an 8-character minimum passphrase on `keygen`/`keygen-sign`.
+- **Zero-Disk Execution (`pq-seal run`) & Git Guard (`pre-commit`):** Run apps with decrypted `.env.pqseal` variables injected purely in memory (never touching disk, scrubbing `PQ_SEAL_PASSPHRASE`), protect `.pqshare` envelopes with passphrases (`--protect`), and block accidental unsealed commits with `pq-seal pre-commit --install`.
 
 ## Roadmap
 - [x] **v2.0.0 – v2.3.0:** `scrypt` private keys, `PQSL v2` binary streaming, M-of-N Shamir threshold sharing, hybrid signatures (`ML-DSA-65` + `Ed25519`), and client-side Web UI.
@@ -46,6 +47,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
 - [x] **v3.9.0:** TOCTOU-safe `verify-then-decrypt`, key/signature/`env` size caps & Unix key permission warnings, `fingerprint` & `--expect-fp` pinning, zero-`'unsafe-inline'` Web UI with DOM-free `CLI ↔ Web` CI interop tests, immutable `v3.7.0` compat fixtures, `THREAT_MODEL.md`, deterministic `SPEC.md` KATs, SHA-pinned CI, and OIDC Trusted Publishing (`--provenance`).
 - [x] **v3.10.0:** Explicit `--force` overwrite guard, 8-char minimum keygen passphrase, fair 1 MB file-to-file benchmark, macOS FIFO/process-substitution fix, and cross-OS CI + clean `npm pack` smoke test.
 - [x] **v3.11.0:** Cross-device share transport (`unwrap-share`, `verify-share`, `combine`) for binary and `.env` files, plus signature timestamp verification (`--max-age`, `--min-signed-at`).
+- [x] **v3.12.0:** In-memory `pq-seal run`, passphrase-protected `.pqshare` envelopes, git `pre-commit` guard, and Web/CLI `.env` escaped-quote parity (`F-15`, PR #7).
 
 ## Installation (npm)
 ```bash
@@ -179,6 +181,16 @@ const unlocked = unlockPrivateKey(alice.privateKey, 'StrongPass2026!');
 const { plaintextContent } = unsealEnvContent(sealedContent, unlocked);
 console.log(plaintextContent);
 ```
+### 9. In-Memory Execution (`run`) & Git Pre-Commit Guard (`pre-commit`)
+```bash
+# Run an application with decrypted .env secrets in memory (no plaintext .env on disk)
+pq-seal run .env.pqseal alice.priv.json,charlie.priv.json --passphrase-file alice.pass,charlie.pass -- node app.js
+
+# Protect unwrapped .pqshare files with a passphrase
+pq-seal unwrap-share vault.pqseal alice.priv.json alice.pqshare --protect
+
+# Install git pre-commit hook to block unsealed .env or unencrypted .pqshare commits
+pq-seal pre-commit --install
 
 ## Benchmark (vs. RSA-4096)
 Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming + atomic `fsync` vs. `RSA-4096 + AES-256-GCM` whole-file read/write):
@@ -189,6 +201,8 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 | **Encrypt File (1 MB)** | 16.06 ms *(chunked + atomic fsync)* | 5.01 ms *(whole-file write)* |
 | **Decrypt File (1 MB)** | 16.68 ms *(chunked + atomic fsync)* | 10.41 ms *(whole-file write)* |
 | **Quantum Resistant?** | Hybrid ML-KEM-768 (FIPS 203) + X25519 | No (Vulnerable to Shor's Algorithm) |
+
+> **Windows Note:** Because pq-seal run uses shell: false for security, invoke executables directly (e.g., -- node app.js) or include .cmd explicitly (e.g., -- npm.cmd start).
 
 ## Security & Audit Status
 This project has completed an internal self-audit with documented findings and remediations ([AUDIT.md](AUDIT.md)), a formal protocol specification with deterministic Known-Answer Tests ([SPEC.md](SPEC.md)), and an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), but has **not** undergone an independent third-party cryptographic audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets.

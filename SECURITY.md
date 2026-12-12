@@ -5,15 +5,13 @@
 
 **Important:** This project has completed an internal self-audit ([AUDIT.md](AUDIT.md)), an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), adversarial testing, and continuous static analysis (GitHub CodeQL), but has **not** yet undergone an independent third-party cryptographic audit. Do not rely on it as the sole protection for life-critical or high-value production secrets without conducting your own security review.
 
-## Supported Versions
-
 | Version | Supported | Status |
 | :--- | :--- | :--- |
-| `v3.11.x` | Yes | Current release line (cross-device `unwrap-share`/`verify-share`/`combine`, signature timestamp policies, `--force` overwrite guard) |
-| `v3.9.x – v3.10.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.11.x` recommended) |
-| `< v3.9.0` | No | End of life |
+| `v3.12.x` | Yes | Current release line (`pq-seal run`, passphrase-protected `.pqshare`, `pre-commit` guard, CLI/Web `.env` quote parity `F-15`) |
+| `v3.10.x – v3.11.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.12.x` recommended) |
+| `< v3.10.0` | No | End of life |
 
-> **Backward Compatibility:** `v3.11.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
+> **Backward Compatibility:** `v3.12.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
 
 ## Operational Security Warnings
 
@@ -36,6 +34,7 @@ POSIX file modes (`0o600`) applied to private keys and decrypted files are enfor
 
 ### Unwrapped Share Files (`.pqshare`)
 Files produced by `pq-seal unwrap-share` contain raw Shamir share material (Base64-encoded without a passphrase) for a single target file. Always transmit `.pqshare` files over end-to-end encrypted channels, keep `0600` permissions, and securely delete them immediately after running `pq-seal combine`.
+Prefer passphrase-protected shares (`pq-seal unwrap-share ... --protect` or `--share-passphrase-file`) whenever `.pqshare` files cross devices or untrusted storage.
 
 ### Signature Timestamp Policies (`--max-age` / `--min-signed-at`)
 Timestamp freshness checks rely on the verifying machine's local clock (allowing up to 60 seconds of future skew) and intentionally reject legacy `pq-seal-v2` signatures because `signedAt` was not authenticated in `v2`.

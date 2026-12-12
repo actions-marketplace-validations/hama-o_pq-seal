@@ -160,6 +160,9 @@ To support cross-device separation of duties (`unwrap-share` -> `combine`) witho
    `{ "version": "pq-seal-v3", "type": "pq-seal-share", "format": "<pqsl-v3|pq-seal-env-v3>", "headerSha256": "<hex>", "custodianId": "<id>", "threshold": { "m", "n" }, "share": "<base64>" }`.
 2. `share` MUST be 32 bytes when `n = 1` or 33 bytes (`x || shareBytes`) when `n > 1`.
 3. `combine` MUST verify that every share's `headerSha256` and `format` match the target sealed file, and MUST reject duplicate `custodianId` values or duplicate/zero Shamir `x` coordinates before reconstructing the `DEK`.
+4. **Optional Passphrase Protection (`pq-seal-share-encrypted`):** When protected with a passphrase (`>= 8` characters), the raw 32- or 33-byte share is encrypted with `scrypt (N=32768, r=8, p=1, 32-byte salt)` + `AES-256-GCM` (12-byte IV) with AAD:
+   `AAD = "pq-seal-v3:share:scrypt-aes256gcm:" || format || ":" || headerSha256 || ":" || custodianId || ":" || m || ":" || n`
+   producing `{ version, type: "pq-seal-share-encrypted", format, headerSha256, custodianId, threshold, kdf, salt, iv, authTag, ciphertext }`. `combine` accepts both encrypted and unencrypted envelopes (decrypting protected ones before validation and DEK reconstruction).
 
 ---
 

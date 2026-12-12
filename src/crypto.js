@@ -67,5 +67,18 @@ export {
 export {
   unwrapShareFromFile,
   verifyShareForFile,
+  encryptShareEnvelope,
+  decryptShareEnvelope,
   combineSharesAndDecryptFile,
 } from './shares.js';
+export {
+  parseEnvValues,
+  runWithSealedEnv,
+} from './run.js';
+export {
+  classifyCommitPath,
+  checkContentForCommit,
+  checkFilesForCommit,
+  checkStagedGitFiles,
+  installPreCommitHook,
+} from './precommit.js';
