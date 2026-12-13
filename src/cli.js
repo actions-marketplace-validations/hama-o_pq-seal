@@ -33,6 +33,12 @@ import {
   checkStagedGitFiles,
   MAX_ENV_FILE_SIZE,
 } from './crypto.js';
+import {
+  CONFIG_FILENAME,
+  loadProjectConfig,
+  resolveEnvConfigOverrides,
+  validateProjectConfig,
+} from './config.js';
 
 const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env']);
 const MIN_PASSPHRASE_LENGTH = 8;
@@ -70,6 +76,7 @@ Usage:
   pq-seal combine <file.pqseal|env.pqseal> <share1,share2[,...]> <out> [--share-passphrase-file <f1[,f2,...]>] [--force]
   pq-seal run <in.env.pqseal> <privKey1[,privKey2,...]> [--passphrase-file <f1[,f2,...]>] [--verify <signPub> [--sig <file.pqsig>]] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]
   pq-seal pre-commit [file1 file2...] [--install [--force]]
+  pq-seal init [--env <.env.pqseal>] [-k <privKey>] [--pub-key <pubKey>] [--expect-fp <fp>] [--threshold <M>] [--force]
 
   Key verification:
   Use --expect-fp <fp1[,fp2,...]> with encrypt, seal-env, rotate, rotate-env, verify, or decrypt --verify
@@ -115,6 +122,7 @@ function logInfo(msg, toStderr = false) {
 
 const REPEATABLE_FLAGS = new Set([
   'key',
+  'pub-key',
   'old-key',
   'new-key',
   'share',
@@ -706,6 +714,40 @@ async function main() {
       return;
     }
 
+    const envCfg = resolveEnvConfigOverrides(process.env);
+    const projectCfg = command === 'init' ? null : loadProjectConfig(process.cwd());
+    const resolveCfg = (cliVal, envVal, cfgVal, fallback) => {
+      if (cliVal !== undefined) return cliVal;
+      if (envVal !== undefined) return envVal;
+      if (cfgVal !== undefined) return cfgVal;
+      return fallback;
+    };
+
+    if (command === 'init') {
+      const configPath = path.join(process.cwd(), CONFIG_FILENAME);
+      assertOutputPathAvailable(configPath, flags.force);
+      const draft = {};
+      draft.envFile = flags.env || '.env.pqseal';
+      if (flags.key !== undefined) draft.keys = splitListArg(flags.key);
+      if (flags['pub-key'] !== undefined) draft.pubKeys = splitListArg(flags['pub-key']);
+      if (flags['expect-fp'] !== undefined) draft.expectFp = splitListArg(flags['expect-fp']);
+      if (flags.threshold !== undefined) {
+        const parsedT = Number.parseInt(flags.threshold, 10);
+        if (!Number.isInteger(parsedT) || String(parsedT) !== String(flags.threshold).trim()) {
+          throw new Error('Invalid --threshold value: must be an integer between 1 and 255.');
+        }
+        draft.threshold = parsedT;
+      }
+      const validated = validateProjectConfig(draft, process.cwd());
+      const outObj = {};
+      for (const k of ['envFile', 'keys', 'pubKeys', 'expectFp', 'threshold']) {
+        if (validated[k] !== undefined) outObj[k] = validated[k];
+      }
+      await writeAtomicTextFile(configPath, `${JSON.stringify(outObj, null, 2)}\n`, 0o644);
+      console.log(`[+] Initialized project config -> ${CONFIG_FILENAME}`);
+      return;
+    }
+
     if (command === 'keygen') {
       const prefix = positional[0] || 'identity';
       const id = flags.id || prefix;
@@ -777,8 +819,14 @@ async function main() {
         throw new Error('Cannot use --sign when writing ciphertext to stdout ("-").');
       }
       const pubKeys = loadPublicKeys(pubKeysArg);
-      verifyExpectedFingerprints(pubKeys, flags['expect-fp']);
-      const threshold = flags.threshold !== undefined ? Number(flags.threshold) : undefined;
+      const effectiveExpectFp = resolveCfg(flags['expect-fp'], envCfg.expectFp, projectCfg?.expectFp, undefined);
+      verifyExpectedFingerprints(pubKeys, effectiveExpectFp);
+      const threshold = resolveCfg(
+        flags.threshold !== undefined ? Number(flags.threshold) : undefined,
+        envCfg.threshold,
+        projectCfg?.threshold,
+        undefined
+      );
       let res;
 
       if (!fromStdin && !toStdout) {
@@ -925,8 +973,15 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         if (positional.length > 2) throw new Error('Cannot specify both positional <pubKeys> and -k/--key.');
         [inputFile, outputFile] = positional;
         pubKeysArg = flags.key;
+      } else if (positional.length === 1) {
+        [inputFile] = positional;
+        pubKeysArg = resolveCfg(undefined, envCfg.pubKeys, projectCfg?.pubKeys, undefined);
+        outputFile = resolveCfg(undefined, envCfg.envFile, projectCfg?.envFile, undefined);
       } else {
         [inputFile, pubKeysArg, outputFile] = positional;
+      }
+      if (!outputFile) {
+        outputFile = resolveCfg(undefined, envCfg.envFile, projectCfg?.envFile, undefined);
       }
       requireArgs(
         'seal-env',
@@ -937,8 +992,14 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       const toStdout = outputFile === '-';
       assertOutputPathAvailable(outputFile, flags.force);
       const pubKeys = loadPublicKeys(pubKeysArg);
-      verifyExpectedFingerprints(pubKeys, flags['expect-fp']);
-      const threshold = flags.threshold !== undefined ? Number(flags.threshold) : undefined;
+      const effectiveExpectFp = resolveCfg(flags['expect-fp'], envCfg.expectFp, projectCfg?.expectFp, undefined);
+      verifyExpectedFingerprints(pubKeys, effectiveExpectFp);
+      const threshold = resolveCfg(
+        flags.threshold !== undefined ? Number(flags.threshold) : undefined,
+        envCfg.threshold,
+        projectCfg?.threshold,
+        undefined
+      );
 
       let res;
       if (!fromStdin && !toStdout) {
@@ -1194,6 +1255,8 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    } else {
      [inputFile, privKeysArg] = positional;
    }
+   inputFile = resolveCfg(inputFile, envCfg.envFile, projectCfg?.envFile, undefined);
+   privKeysArg = resolveCfg(privKeysArg, envCfg.keys, projectCfg?.keys, undefined);
    const [targetCmd, ...targetArgs] = passthrough;
    requireArgs(
      'run',
