@@ -525,6 +525,57 @@ try {
     console.log('[PASS] CLI 9: Repeatable flags (-k, -s, --old-key, --new-key, --passphrase-file, --expect-fp, --only) verified');
   }
 
+  // 10. File existence checked BEFORE passphrase prompts or scrypt
+  {
+    const missingIn = path.join(tmpDir, 'does-not-exist.pqseal');
+    const missingOut = path.join(tmpDir, 'should-not-be-created.out');
+
+    // Generate a signing key once for the sign pre-check
+    const signPassFile = path.join(tmpDir, 'precheck-sign.pass');
+    fs.writeFileSync(signPassFile, 'SignPrecheck!2026\n', { mode: 0o600 });
+    assert.equal(runCli(['keygen-sign', 'preSign', '--passphrase-file', signPassFile], { cwd: tmpDir }).status, 0);
+
+    const missingInputCases = [
+      ['decrypt', missingIn, 'ttyOk.priv.json', missingOut],
+      ['rotate', missingIn, 'ttyOk.priv.json', 'ttyOk.pub.json', missingOut],
+      ['unseal-env', missingIn, 'ttyOk.priv.json', missingOut],
+      ['rotate-env', missingIn, 'ttyOk.priv.json', 'ttyOk.pub.json', missingOut],
+      ['sign', missingIn, 'preSign.sign.priv.json'],
+      ['unwrap-share', missingIn, 'ttyOk.priv.json', missingOut],
+      ['verify-share', missingIn, 'ttyOk.priv.json'],
+      ['run', missingIn, 'ttyOk.priv.json', '--', process.execPath, '-e', 'console.log(1)'],
+    ];
+
+    for (const args of missingInputCases) {
+      // No passphrase-file, no env passphrase, empty stdin -> would fail on prompt/scrypt if not pre-checked
+      const res = runCli(args, { cwd: tmpDir, input: '' });
+      assert.equal(res.status, 1, `Expected failure for ${args[0]}`);
+      assert.match(res.stderr, /Input file not found/i, `${args[0]} stderr: ${res.stderr}`);
+      assert.doesNotMatch(res.stderr, /Enter passphrase/i, `${args[0]} prompted before checking file existence`);
+    }
+
+    // rotate with existing input but missing new public key fails before passphrase prompt
+    const existingSealed = path.join(tmpDir, 'share-nl.pqseal');
+    const rotMissingPub = runCli(
+      ['rotate', existingSealed, 'ttyOk.priv.json', 'no-such.pub.json', missingOut],
+      { cwd: tmpDir, input: '' }
+    );
+    assert.equal(rotMissingPub.status, 1);
+    assert.doesNotMatch(rotMissingPub.stderr, /Enter passphrase/i);
+
+    // sign with existing .pqsig output (without --force) fails before passphrase prompt
+    const existingPlain = path.join(tmpDir, 'share-nl-in.txt');
+    const existingSig = `${existingPlain}.pqsig`;
+    fs.writeFileSync(existingSig, '{}');
+    const signExistsRes = runCli(['sign', existingPlain, 'preSign.sign.priv.json'], { cwd: tmpDir, input: '' });
+    assert.equal(signExistsRes.status, 1);
+    assert.match(signExistsRes.stderr, /Refusing to overwrite/i);
+    assert.doesNotMatch(signExistsRes.stderr, /Enter passphrase/i);
+    fs.unlinkSync(existingSig);
+
+    console.log('[PASS] CLI 10: Missing input files & output conflicts fail before passphrase prompts or scrypt');
+  }
+
   console.log('\nAll pq-seal CLI security hardening tests passed successfully.');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

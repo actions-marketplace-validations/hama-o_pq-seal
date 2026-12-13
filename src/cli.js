@@ -43,6 +43,22 @@ import {
 const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env']);
 const MIN_PASSPHRASE_LENGTH = 8;
 
+function assertInputFileExists(inputPath, label = 'Input file') {
+  if (!inputPath || inputPath === '-') return;
+  let stat;
+  try {
+    stat = fs.statSync(inputPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      throw new Error(`${label} not found: "${inputPath}".`);
+    }
+    throw err;
+  }
+  if (!stat.isFile()) {
+    throw new Error(`${label} is not a regular file: "${inputPath}".`);
+  }
+}
+
 function assertOutputPathAvailable(outputPath, force = false) {
   if (outputPath === '-' || force) return;
   if (fs.existsSync(outputPath)) {
@@ -881,6 +897,7 @@ async function main() {
       );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
+      if (!fromStdin) assertInputFileExists(inputFile);
       assertOutputPathAvailable(outputFile, flags.force);
 
       if (fromStdin && flags.verify) {
@@ -950,10 +967,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         [['<input>', inputFile], ['<oldPrivKeys>', oldPrivArg], ['<newPubKeys>', newPubArg], ['<output> (or --in-place)', outputFile]],
         'pq-seal rotate <input> <oldPrivKeys> <newPubKeys> <output|--in-place> [--threshold <M>] [--expect-fp <fp>] [--force]'
       );
+      assertInputFileExists(inputFile);
       if (!inPlace) assertOutputPathAvailable(outputFile, flags.force);
-      const oldUnlocked = await unlockCustodianKeys(oldPrivArg, flags);
       const newPubKeys = loadPublicKeys(newPubArg);
       verifyExpectedFingerprints(newPubKeys, flags['expect-fp']);
+      const oldUnlocked = await unlockCustodianKeys(oldPrivArg, flags);
       const threshold = flags.threshold !== undefined ? Number(flags.threshold) : undefined;
 
       const res = await rotateFileStream(inputFile, outputFile, oldUnlocked, newPubKeys, { threshold, inPlace });
@@ -1041,6 +1059,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
+      if (!fromStdin) assertInputFileExists(inputFile);
       assertOutputPathAvailable(outputFile, flags.force);
       const unlockedKeys = await unlockCustodianKeys(privKeysArg, flags, { stdinInUse: fromStdin });
 
@@ -1075,10 +1094,11 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         [['<in.env.pqseal>', inputFile], ['<oldPrivKeys>', oldPrivArg], ['<newPubKeys>', newPubArg], ['<out.env.pqseal> (or --in-place)', outputFile]],
         'pq-seal rotate-env <in.env.pqseal> <oldPrivKeys> <newPubKeys> <out|--in-place> [--threshold <M>] [--expect-fp <fp>] [--force]'
       );
+      assertInputFileExists(inputFile);
       if (!inPlace) assertOutputPathAvailable(outputFile, flags.force);
-      const oldUnlocked = await unlockCustodianKeys(oldPrivArg, flags);
       const newPubKeys = loadPublicKeys(newPubArg);
       verifyExpectedFingerprints(newPubKeys, flags['expect-fp']);
+      const oldUnlocked = await unlockCustodianKeys(oldPrivArg, flags);
       const threshold = flags.threshold !== undefined ? Number(flags.threshold) : undefined;
 
       const res = await rotateEnvFile(inputFile, outputFile, oldUnlocked, newPubKeys, { threshold, inPlace });
@@ -1099,6 +1119,9 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         [['<input>', inputFile], ['<signPrivKey>', signPrivFile]],
         'pq-seal sign <input> <signPrivKey> [out.pqsig] [--passphrase-file <file>] [--force]'
       );
+      assertInputFileExists(inputFile);
+      const outPath = outSigFile || `${inputFile}.pqsig`;
+      assertOutputPathAvailable(outPath, flags.force);
       const encSignPriv = readBoundedJsonFile(signPrivFile, 'signing private key file', { warnPermissions: true });
       const pass = await resolveSinglePassphrase(
         flags.passphrase,
@@ -1107,8 +1130,6 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       );
       const unlockedSign = unlockSigningKey(encSignPriv, pass);
       const sigEnvelope = await signFileStream(inputFile, unlockedSign);
-      const outPath = outSigFile || `${inputFile}.pqsig`;
-      assertOutputPathAvailable(outPath, flags.force);
       fs.writeFileSync(outPath, JSON.stringify(sigEnvelope, null, 2));
       console.log(`[+] Signed ${inputFile} (ML-DSA-65 + Ed25519, id="${unlockedSign.id}") -> ${outPath}`);
     } else if (command === 'verify') {
@@ -1199,6 +1220,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      [['<input>', inputFile], ['<privKey>', privKeyPath], ['<out.pqshare>', outSharePath]],
      'pq-seal unwrap-share <input> <privKey> <out.pqshare> [--passphrase-file <file>] [--protect] [--force]'
    );
+   assertInputFileExists(inputFile);
    assertOutputPathAvailable(outSharePath, flags.force);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
    const sharePassphrase = await resolveShareProtectPassphrase(flags, unlocked.id);
@@ -1216,6 +1238,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      [['<input>', inputFile], ['<privKey>', privKeyPath]],
      'pq-seal verify-share <input> <privKey> [--passphrase-file <file>]'
    );
+   assertInputFileExists(inputFile);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
    const res = await verifyShareForFile(inputFile, unlocked);
    console.log(
@@ -1236,6 +1259,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      [['<input>', inputFile], ['<shares>', sharesArg], ['<output>', outputFile]],
      'pq-seal combine <input> <shares> <output> [--share-passphrase-file <files>] [--force]'
    );
+   assertInputFileExists(inputFile);
    assertOutputPathAvailable(outputFile, flags.force);
    const sharePaths = splitListArg(sharesArg);
    const shareEnvelopes = sharePaths.map((p) => readBoundedJsonFile(p, 'share file'));
@@ -1263,6 +1287,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      [['<in.env.pqseal>', inputFile], ['<privKeys>', privKeysArg], ['-- <cmd>', targetCmd]],
      'pq-seal run <in.env.pqseal> <privKeys> [--passphrase-file <files>] [--verify <signPub>] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]'
    );
+   assertInputFileExists(inputFile);
    if (!flags.verify && flags['expect-fp'] !== undefined) {
      throw new Error('--expect-fp on run requires --verify <signPub>.');
    }
