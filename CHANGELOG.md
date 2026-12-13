@@ -3,6 +3,9 @@
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
 ## [Unreleased]
+### Security
+- **Config Error Redaction (`src/config.js`):** Replaced raw `JSON.parse` error messages and echoed field values in `.pqseal.json` errors with fixed messages (and sanitized/length-bounded unknown field names) so malformed config files never leak file content prefixes in CLI or `doctor` output.
+
 ### Added
 - **Read-Only Security Audit (`pq-seal doctor`, `src/doctor.js`):** Added an offline, non-recursive directory auditor (`pq-seal doctor [dir] [--json] [--strict]`) that checks private key JSON/permissions, `.pqseal.json` schema and repository-trust warnings, sealed file headers (`*.pqseal`/`*.env.pqseal`), plaintext `.env` and unprotected `.pqshare` files, `.pqsig` envelopes, Git pre-commit hook installation, Node.js `engines.node`, and passphrase environment variables?without decrypting, prompting for passphrases, following symlinks, or writing files. All output is sanitized against ANSI/OSC control sequences.
 
