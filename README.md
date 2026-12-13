@@ -259,6 +259,47 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 * **No retroactive revocation or metadata hiding:** Rotating keys does not invalidate historical copies in `git history` or old backups; file sizes, recipient IDs, and `.env` variable names/comments/approximate value lengths remain visible.
 * **No secret storage or out-of-band pinning in config:** `.pqseal.json` strictly rejects passphrases, passphrase files, and security-weakening options. Because `.pqseal.json` lives in the repository, `expectFp` inside it is a convenience check only—not out-of-band pinning (an attacker who controls a cloned repo could change both `pubKeys` and `expectFp`). For real pinning, always pass `--expect-fp` on the CLI or in CI.
 
+## Why pq-seal?
+
+> **Keys held by many hands: no single person holds the secret, and every file can be signed and source-verified.**
+
+`age` and `SOPS` are excellent, and both now support post-quantum keys. Choose `pq-seal` when your problem looks like this:
+
+1. **Multi-party key ceremonies across separate machines.** Each custodian unwraps *their own* share on *their own* device, protected by a passphrase for transport. Private keys never leave their owners, and one custodian alone cannot read the secret.
+2. **Provenance, not just confidentiality.** Hybrid signatures (ML-DSA-65 + Ed25519) with freshness checks (`--max-age`) let you refuse to open or run a sealed file that a trusted signer did not sign.
+3. **An offline Web UI** that interoperates with the CLI, for people who would rather not install anything.
+
+### Example: three partners, any two can open the secret
+```bash
+# 1. Each partner generates a key pair on their own machine
+pq-seal keygen alice
+pq-seal keygen bob
+pq-seal keygen carol
+
+# 2. Seal the secret to all three public keys; 2 of 3 are required to open it
+pq-seal encrypt secret.txt "alice.pub.json,bob.pub.json,carol.pub.json" vault.pqseal --threshold 2
+
+# 3. (Optional) The officer signs the sealed file; anyone can check it
+pq-seal keygen-sign officer
+pq-seal sign vault.pqseal officer.sign.priv.json
+pq-seal verify vault.pqseal vault.pqseal.pqsig officer.sign.pub.json --max-age 24h
+
+# 4. Two partners each extract a passphrase-protected share on their OWN device
+pq-seal unwrap-share vault.pqseal alice.priv.json alice.pqshare --protect
+pq-seal unwrap-share vault.pqseal bob.priv.json   bob.pqshare   --protect
+
+# 5. Whoever collects the two share files can open the secret
+pq-seal combine vault.pqseal "alice.pqshare,bob.pqshare" secret.out.txt
+```
+
+With only one share, `combine` refuses: `Threshold requires at least 2 of 3 shares, got 1.`
+
+> **Windows / PowerShell:** keep the quotes around comma-separated lists (`"a,b"`), otherwise PowerShell splits them into separate arguments.
+
+> **Security note:** `combine` reconstructs the key in memory on the machine that runs it, so that machine must be trusted at that moment. This is threshold secret sharing, not distributed computation (see [What `pq-seal` Does NOT Do](#what-pq-seal-does-not-do)).
+
+**Not the right tool?** If you need cloud KMS/HSM integration, use `SOPS`. If you want minimal, widely used file encryption, use `age`. See the comparison below.
+
 ## Comparison with `age` and `SOPS`
 | Capability | `pq-seal` | `age` | `SOPS` |
 | :--- | :--- | :--- | :--- |
