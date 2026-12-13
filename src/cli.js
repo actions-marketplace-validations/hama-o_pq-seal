@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import {
   generateHybridKeypair,
   unlockPrivateKey,
@@ -16,7 +17,6 @@ import {
   verifyFileStream,
   sealEnvContent,
   unsealEnvContent,
-  sealEnvFile,
   unsealEnvFile,
   rotateFileStream,
   rotateEnvFile,
@@ -40,7 +40,7 @@ import {
   validateProjectConfig,
 } from './config.js';
 
-const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env', 'trust-config']);
+const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env', 'trust-config', 'allow-empty']);
 const MIN_PASSPHRASE_LENGTH = 8;
 
 function assertInputFileExists(inputPath, label = 'Input file') {
@@ -65,6 +65,30 @@ function assertOutputPathAvailable(outputPath, force = false) {
     throw new Error(`Refusing to overwrite existing file "${outputPath}". Pass --force to overwrite.`);
   }
 }
+
+async function peekNonEmptyStdin(readable, allowEmpty = false) {
+  const iter = readable[Symbol.asyncIterator]();
+  while (true) {
+    const { value, done } = await iter.next();
+    if (done) {
+      if (!allowEmpty) {
+        throw new Error('Empty input from stdin (0 bytes). Refusing to seal empty stream. Use --allow-empty to allow.');
+      }
+      return Readable.from([]);
+    }
+    const buf = Buffer.isBuffer(value) ? value : Buffer.from(value);
+    if (buf.length > 0) {
+      return Readable.from((async function* () {
+        yield buf;
+        while (true) {
+          const next = await iter.next();
+          if (next.done) break;
+          yield next.value;
+        }
+      })());
+    }
+  }
+}
 const MAX_JSON_FILE_SIZE = 256 * 1024; // 256 KiB cap for key and signature JSON files
 const PKG_VERSION = JSON.parse(
   fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')
@@ -77,10 +101,10 @@ pq-seal v${PKG_VERSION} — Post-Quantum Threshold Secret Sealing, Key Rotation 
 Usage:
   pq-seal keygen <prefix> [--id <name>] [--passphrase-file <file>]
   pq-seal keygen-sign <prefix> [--id <name>] [--passphrase-file <file>]
-  pq-seal encrypt <file|-> <pubKey1[,pubKey2,...]> <out.pqseal|-> [--threshold <M>] [--sign <signPriv> [--sign-passphrase-file <file>]]
+  pq-seal encrypt <file|-> <pubKey1[,pubKey2,...]> <out.pqseal|-> [--threshold <M>] [--sign <signPriv> [--sign-passphrase-file <file>]] [--allow-empty]
   pq-seal decrypt <file.pqseal|-> <privKey1[,privKey2,...]> <out|-> [--passphrase-file <f1[,f2,...]>] [--verify <signPub> [--sig <file.pqsig>] [--max-age <dur>] [--min-signed-at <ISO>]]
   pq-seal rotate <in.pqseal> <oldPrivKeys> <newPubKeys> [out.pqseal] [--threshold <M>] [--passphrase-file <f1[,f2,...]>] [--in-place]
-  pq-seal seal-env <.env|-> <pubKey1[,pubKey2,...]> <out.env.pqseal|-> [--threshold <M>]
+  pq-seal seal-env <.env|-> <pubKey1[,pubKey2,...]> <out.env.pqseal|-> [--threshold <M>] [--allow-empty]
   pq-seal unseal-env <in.env.pqseal|-> <privKey1[,privKey2,...]> <out.env|-> [--passphrase-file <f1[,f2,...]>]
   pq-seal rotate-env <in.env.pqseal> <oldPrivKeys> <newPubKeys> [out.env.pqseal] [--threshold <M>] [--passphrase-file <f1[,f2,...]>] [--in-place]
   pq-seal sign <file> <signPrivKey> [out.pqsig] [--passphrase-file <file>]
@@ -118,6 +142,7 @@ List flags & PowerShell:
 
 Options:
   --force         Overwrite existing output files (refused by default)
+  --allow-empty   Allow sealing 0-byte stdin (encrypt -) or 0-variable .env (seal-env)
   -v, --version   Show version
   -h, --help      Show this help message
 `);
@@ -853,10 +878,12 @@ async function main() {
       if (!fromStdin && !toStdout) {
         res = await encryptFileStream(inputFile, outputFile, pubKeys, { threshold });
       } else if (fromStdin && toStdout) {
-        res = await encryptStream(process.stdin, process.stdout, pubKeys, { threshold });
+        const stdinStream = await peekNonEmptyStdin(process.stdin, Boolean(flags['allow-empty']));
+        res = await encryptStream(stdinStream, process.stdout, pubKeys, { threshold });
       } else if (fromStdin) {
+        const stdinStream = await peekNonEmptyStdin(process.stdin, Boolean(flags['allow-empty']));
         res = await writeWithAtomicStream(outputFile, 0o600, (ws) =>
-          encryptStream(process.stdin, ws, pubKeys, { threshold })
+          encryptStream(stdinStream, ws, pubKeys, { threshold })
         );
       } else {
         const rs = fs.createReadStream(inputFile);
@@ -1013,6 +1040,9 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       );
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
+      if (!fromStdin && !toStdout && path.resolve(inputFile) === path.resolve(outputFile)) {
+        throw new Error('Input and output paths must be different.');
+      }
       assertOutputPathAvailable(outputFile, flags.force);
       const pubKeysFromConfig =
         flags.key === undefined &&
@@ -1046,17 +1076,15 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         undefined
       );
 
-      let res;
-      if (!fromStdin && !toStdout) {
-        res = await sealEnvFile(inputFile, outputFile, pubKeys, { threshold });
+      const content = fromStdin ? await readStdinUtf8() : await readBoundedEnvFile(inputFile);
+      const res = sealEnvContent(content, pubKeys, { threshold });
+      if (res.encryptedCount === 0 && !flags['allow-empty']) {
+        throw new Error('No variables found to seal. Use --allow-empty to seal an empty .env.');
+      }
+      if (toStdout) {
+        await writeStdoutUtf8(res.sealedContent);
       } else {
-        const content = fromStdin ? await readStdinUtf8() : await readBoundedEnvFile(inputFile);
-        res = sealEnvContent(content, pubKeys, { threshold });
-        if (toStdout) {
-          await writeStdoutUtf8(res.sealedContent);
-        } else {
-          await writeAtomicTextFile(outputFile, res.sealedContent, 0o600);
-        }
+        await writeAtomicTextFile(outputFile, res.sealedContent, 0o600);
       }
 
       const ids = formatRecipientSummary(pubKeys);

@@ -2,6 +2,10 @@
 
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
+## [Unreleased]
+### Safety
+- **Empty-Input Pipeline Guard (`--allow-empty`):** `seal-env` now refuses to write an output file when 0 variables are found (empty input or comments-only `.env`), and `encrypt -` refuses 0-byte `stdin` streams before creating any output file or writing to `stdout`. This prevents silent data loss when an upstream pipe producer (such as `age -d` or `sops decrypt`) fails without `pipefail`. Pass `--allow-empty` to explicitly permit empty sealing.
+
 ## [3.12.1] - 2026-12-12
 ### Security
 - **Broader Dangerous Environment Variable Blocklist (`src/run.js`):** Expanded `DANGEROUS_ENV_REGEX` to block `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `PATH`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`, `RUBYOPT`, `RUBYLIB`, `PERL5OPT`, `PERL5LIB`, `BASH_ENV`, `ENV`, `IFS`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `GIT_SSH_COMMAND`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `SSL_CERT_FILE` by default (explicit `--allow-dangerous-env` override preserved).

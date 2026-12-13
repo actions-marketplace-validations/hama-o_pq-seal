@@ -40,7 +40,7 @@ cat .env | pq-seal seal-env - \
 pq-seal inspect .env.pqseal
 ```
 
-> **Pipeline failure warning:** If the pipeline fails, an empty `.env.pqseal` may still be left behind; delete it and retry, and never delete the original file before verifying `inspect` and `unseal-env`.
+> **Pipeline failure warning:** `pq-seal` now refuses empty `stdin` (`encrypt -`) and 0-variable `.env` inputs (`seal-env`) by default (unless `--allow-empty` is passed) without writing an output file. Still keep `set -o pipefail` enabled and always verify `inspect` and `unseal-env` before deleting the original file.
 
 > **PowerShell note:** Windows PowerShell 5.1 may re-encode piped text (non-ASCII characters can become `?`). On Windows, avoid pipes: seal the file directly, then delete it:
 > `pq-seal seal-env .env alice.pub.json .env.pqseal --expect-fp <ALICE_FP>`
@@ -85,7 +85,7 @@ pq-seal inspect archive.tar.gz.pqseal
 pq-seal decrypt archive.tar.gz.pqseal alice.priv.json - | wc -c
 ```
 
-> **Pipeline failure warning:** If the pipeline fails, an empty `.env.pqseal` or `.pqseal` may remain; delete it and retry, and never delete the original `.age` file before confirming the migrated output matches.
+> **Pipeline failure warning:** `pq-seal` now refuses empty `stdin` (`encrypt -`) and 0-variable `.env` inputs (`seal-env`) by default (unless `--allow-empty` is passed) without writing an output file. Still keep `set -o pipefail` enabled and always verify `inspect` and round-trip decryption before deleting the original `.age` file.
 
 > **Cleanup & Shell History Warning:**
 > 1. Once you confirm the migrated `.pqseal` / `.env.pqseal` file matches the original, delete the legacy `.age` file and securely retire the old `age` private identity file (`age-identity.txt`) if it is no longer needed.
@@ -127,7 +127,7 @@ pq-seal inspect secrets.yaml.pqseal
 pq-seal decrypt secrets.yaml.pqseal alice.priv.json - | wc -c
 ```
 
-> **Pipeline failure warning:** If the pipeline fails, an empty `.env.pqseal` or `.pqseal` may remain; delete it and retry, and never delete the original `SOPS` file before confirming the migrated output matches.
+> **Pipeline failure warning:** `pq-seal` now refuses empty `stdin` (`encrypt -`) and 0-variable `.env` inputs (`seal-env`) by default (unless `--allow-empty` is passed) without writing an output file. Still keep `set -o pipefail` enabled and always verify `inspect` and round-trip decryption before deleting the original `SOPS` file.
 
 > **Cleanup & Shell History Warning:**
 > 1. After verifying the migrated `.env.pqseal` or `.pqseal` file matches the original, remove the legacy `SOPS` ciphertext file and revoke or delete any retired local `SOPS` decryption keys (such as `SOPS_AGE_KEY_FILE` or PGP keys) that are no longer required.

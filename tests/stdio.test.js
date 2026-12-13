@@ -49,10 +49,9 @@ try {
     ];
 
     for (const payload of payloads) {
-      const enc = runCliRaw(
-        ['encrypt', '-', 'alice.pub.json,bob.pub.json', '-', '--threshold', '2'],
-        { cwd: tmpDir, input: payload }
-      );
+      const encArgs = ['encrypt', '-', 'alice.pub.json,bob.pub.json', '-', '--threshold', '2'];
+      if (payload.length === 0) encArgs.push('--allow-empty');
+      const enc = runCliRaw(encArgs, { cwd: tmpDir, input: payload });
       assert.equal(enc.status, 0, enc.stderr.toString('utf8'));
       assert.ok(enc.stdout.subarray(0, 4).equals(Buffer.from('PQSL', 'ascii')), 'stdout must contain pure PQSL binary');
       assert.match(enc.stderr.toString('utf8'), /\[\+\] Sealed -/);
