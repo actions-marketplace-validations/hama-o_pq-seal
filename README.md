@@ -315,6 +315,8 @@ With only one share, `combine` refuses: `Threshold requires at least 2 of 3 shar
 
 **When to choose which:** Use `age` for minimal, widely used file encryption (now post-quantum by default); use `SOPS` for structured secrets backed by cloud KMS; use `pq-seal` when you need **built-in hybrid signatures, cross-device threshold share transport (`.pqshare`), and an offline Web UI** alongside post-quantum encryption and `.env` execution, without cloud KMS dependencies.
 
+* **Migrating existing secrets?** See [docs/MIGRATION.md](docs/MIGRATION.md) for zero-plaintext-on-disk pipe recipes from `.env`, `age`, and `SOPS` (and [docs/KEY_CEREMONY.md](docs/KEY_CEREMONY.md) for multi-party key ceremonies).
+
 ## Security & Audit Status
 
 | Stage | Status |
