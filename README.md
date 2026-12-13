@@ -70,6 +70,24 @@ npm test
 npm run benchmark
 ```
 
+## Quick Start (5 Commands)
+```bash
+# 1. Generate a custodian keypair (ML-KEM-768 + X25519; prompts twice to confirm passphrase)
+pq-seal keygen alice
+
+# 2. Initialize project defaults (.pqseal.json ? never stores passphrases)
+pq-seal init --env .env.pqseal -k alice.priv.json --pub-key alice.pub.json
+
+# 3. Seal your .env values (variable names stay Git-diffable)
+pq-seal seal-env .env
+
+# 4. Run your app with secrets injected in memory only (no plaintext .env on disk)
+pq-seal run -- node app.js
+
+# 5. Install the pre-commit guard to block accidental .env / *.priv.json / .pqshare commits
+pq-seal pre-commit --install
+```
+
 ## CLI Usage
 
 *(If running from source without global install, replace `pq-seal` with `node src/cli.js`.)*
@@ -162,6 +180,7 @@ pq-seal unwrap-share vault.pqseal charlie.priv.json charlie.pqshare
 
 # On the combiner host: reconstruct DEK and decrypt without private keys
 pq-seal combine vault.pqseal alice.pqshare,charlie.pqshare recovered.env
+```
 
 ## Programmatic API (Node.js ESM)
 ```javascript
@@ -181,16 +200,43 @@ const unlocked = unlockPrivateKey(alice.privateKey, 'StrongPass2026!');
 const { plaintextContent } = unsealEnvContent(sealedContent, unlocked);
 console.log(plaintextContent);
 ```
-### 9. In-Memory Execution (`run`) & Git Pre-Commit Guard (`pre-commit`)
+### 9. In-Memory Execution (`run`), Project Config (`.pqseal.json`) & Pre-Commit Guard
 ```bash
 # Run an application with decrypted .env secrets in memory (no plaintext .env on disk)
 pq-seal run .env.pqseal alice.priv.json,charlie.priv.json --passphrase-file alice.pass,charlie.pass -- node app.js
 
+# Or use repeatable flags (-k) and --only allowlist to inject only specific variables
+pq-seal run .env.pqseal -k alice.priv.json -k charlie.priv.json --only DATABASE_URL,API_KEY -- node app.js
+
+# Or initialize .pqseal.json once (paths/fingerprints/threshold only ? never passphrases) and run directly
+pq-seal init --env .env.pqseal -k alice.priv.json --pub-key alice.pub.json --threshold 1
+pq-seal run -- node app.js
+
 # Protect unwrapped .pqshare files with a passphrase
 pq-seal unwrap-share vault.pqseal alice.priv.json alice.pqshare --protect
 
-# Install git pre-commit hook to block unsealed .env or unencrypted .pqshare commits
+# Install git pre-commit hook to block unsealed .env, *.priv.json, or unencrypted .pqshare commits
 pq-seal pre-commit --install
+```
+
+## Windows & PowerShell
+PowerShell parses unquoted commas as arrays and consumes bare `--` as its own argument separator. Use one of these safe forms:
+
+```powershell
+# Option A (recommended): repeatable flags instead of comma-separated lists
+pq-seal encrypt secret.txt secret.pqseal -k alice.pub.json -k bob.pub.json --threshold 2
+pq-seal run .env.pqseal -k alice.priv.json -k bob.priv.json "--" node app.js
+
+# Option B: quote comma lists and quote "--"
+pq-seal encrypt secret.txt "alice.pub.json,bob.pub.json" secret.pqseal --threshold 2
+pq-seal run .env.pqseal "alice.priv.json,bob.priv.json" "--" node app.js
+
+# Option C: use .pqseal.json defaults (no key paths needed on the command line)
+pq-seal run "--" node app.js
+```
+
+* **`.cmd` / `.bat` execution:** Because `pq-seal run` keeps `shell: false` for security, invoke executables directly (e.g. `"--" node app.js`) when possible. If you pass a `.cmd` or `.bat` wrapper on Windows (e.g. `npm.cmd start`), `pq-seal` validates that the command and all arguments contain no `cmd.exe` shell metacharacters (`& | < > ^ " % ! CR LF`) before running via `cmd.exe /d /c call`; arguments containing those characters are rejected fail-closed.
+* **File permissions:** POSIX `0o600` modes apply on Unix-like systems only. On Windows, rely on NTFS ACLs and full-disk encryption (e.g., BitLocker).
 
 ## Benchmark (vs. RSA-4096)
 Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming + atomic `fsync` vs. `RSA-4096 + AES-256-GCM` whole-file read/write):
@@ -202,7 +248,29 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 | **Decrypt File (1 MB)** | 16.68 ms *(chunked + atomic fsync)* | 10.41 ms *(whole-file write)* |
 | **Quantum Resistant?** | Hybrid ML-KEM-768 (FIPS 203) + X25519 | No (Vulnerable to Shor's Algorithm) |
 
-> **Windows Note:** Because `pq-seal run` avoids `shell: true` for security, invoke executables directly (e.g., `-- node app.js`) when possible. If you pass a `.cmd` or `.bat` file on Windows (e.g., `-- npm.cmd start`), `pq-seal` validates that the command and all arguments contain no `cmd.exe` shell metacharacters (`& | < > ^ " % ! CR LF`) before running via `cmd.exe /d /c call`; arguments containing those characters are rejected fail-closed.
+
+## What `pq-seal` Does NOT Do
+* **No independent third-party audit yet:** Primitives come from `@noble/post-quantum` and Node.js `node:crypto`, and the repository includes internal self-audit docs and KATs, but has not undergone an external cryptographic audit.
+* **Not distributed MPC:** `M-of-N` recovery reconstructs the DEK in memory on the decrypting host (Threshold Secret Sharing); the host must be trusted at decryption time.
+* **No Verifiable Secret Sharing (VSS):** A corrupted share causes AEAD authentication to fail without identifying which custodian's share was faulty.
+* **No protection against a compromised host:** An attacker with root/admin access or process-memory visibility (`/proc/<pid>/environ`, debuggers, core dumps) can read secrets while `pq-seal run` executes.
+* **No guaranteed memory wiping or hardware constant-time guarantees in JS:** Sensitive `Buffer`s are zeroed in `finally` blocks where possible, but Node.js/V8 garbage collection, immutable strings, and JIT compilation prevent hardware-level guarantees.
+* **No cloud KMS, HSM, or hardware token integration:** Keys are local passphrase-encrypted JSON files (no AWS/GCP/Azure KMS, HashiCorp Vault, PKCS#11, or YubiKey backend), and there is no built-in PKI/CA.
+* **No retroactive revocation or metadata hiding:** Rotating keys does not invalidate historical copies in `git history` or old backups; file sizes, recipient IDs, and `.env` variable names/comments/approximate value lengths remain visible.
+* **No secret storage in config:** `.pqseal.json` strictly rejects passphrases, passphrase files, and security-weakening options.
+
+## Comparison with `age` and `SOPS`
+| Capability | `pq-seal` | `age` | `SOPS` |
+| :--- | :--- | :--- | :--- |
+| **Post-quantum hybrid encryption** | Built-in default (ML-KEM-768 + X25519 custom transcript combiner) | Opt-in hybrid ML-KEM-768 + X25519 recipients (in newer `age` releases) | Via `age` key backend |
+| **Native M-of-N threshold (Shamir)** | Built-in (`--threshold M`) + cross-device `.pqshare` transport | No native Shamir splitting (multi-recipient is 1-of-N) | Supported via key groups (`--shamir-secret-sharing-threshold`) |
+| **Diff-friendly structured encryption** | `.env` value-only encryption with key-binding AAD | Whole-file / stream encryption only | YAML, JSON, ENV, INI, binary |
+| **Built-in detached signatures** | Hybrid ML-DSA-65 + Ed25519 with timestamp freshness checks | No (encryption only, by design) | No (internal MAC authentication only) |
+| **In-memory secret execution** | `pq-seal run` (dangerous-env blocklist + `--only`) | External wrapper / piping | `sops exec-env` / `sops exec-file` |
+| **Cloud KMS / HSM / SSH keys** | Not supported (local passphrase-encrypted JSON keys) | SSH keys + plugin ecosystem (e.g. YubiKey, KMS plugins) | Native AWS/GCP/Azure KMS, HashiCorp Vault, PGP, `age` |
+| **Runtime & maturity** | Node.js (>=20) + browser Web UI; no third-party audit yet | Static Go binary (and Rust `rage`); widely adopted & audited | Static Go binary (CNCF); widely adopted |
+
+**When to choose which:** Use `age` for minimal, audited file encryption with SSH or hardware-token plugins; use `SOPS` for multi-format (YAML/JSON) secrets backed by cloud KMS; use `pq-seal` when you want a self-contained Node.js/CLI (and offline Web UI) workflow with default post-quantum hybrid encryption, built-in M-of-N Shamir threshold recovery, detached hybrid signatures, and `.env` in-memory execution without cloud KMS dependencies.
 
 ## Security & Audit Status
 This project has completed an internal self-audit with documented findings and remediations ([AUDIT.md](AUDIT.md)), a formal protocol specification with deterministic Known-Answer Tests ([SPEC.md](SPEC.md)), and an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), but has **not** undergone an independent third-party cryptographic audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets.

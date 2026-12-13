@@ -487,7 +487,10 @@ export interface RunWithSealedEnvOptions {
   baseEnv?: NodeJS.ProcessEnv;
   override?: boolean;
   stdio?: 'inherit' | 'pipe' | 'ignore' | Array<'inherit' | 'pipe' | 'ignore'>;
+  /** Explicitly allow injecting blocked dangerous environment variables (default: false). */
   allowDangerousEnv?: boolean;
+  /** Optional allowlist of .env variable names to inject; fails if any listed key is missing. */
+  only?: string[];
   verify?: {
     sigEnvelope: SignatureEnvelope;
     signerPubKey: SigningPublicKey;
