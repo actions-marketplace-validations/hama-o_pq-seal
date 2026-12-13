@@ -418,6 +418,113 @@ try {
     console.log('[PASS] CLI 8: .pqshare files end with a single LF trailing newline and combine cleanly');
   }
 
+  // 9. Repeatable flags (-k/--key, -s/--share, --old-key/--new-key, --passphrase-file, --expect-fp, --only)
+  {
+    const passA = path.join(tmpDir, 'rep-a.pass');
+    const passB = path.join(tmpDir, 'rep-b.pass');
+    const passC = path.join(tmpDir, 'rep-c.pass');
+    fs.writeFileSync(passA, 'RepeatPassA!2026\n', { mode: 0o600 });
+    fs.writeFileSync(passB, 'RepeatPassB!2026\n', { mode: 0o600 });
+    fs.writeFileSync(passC, 'RepeatPassC!2026\n', { mode: 0o600 });
+
+    assert.equal(runCli(['keygen', 'repA', '--passphrase-file', passA], { cwd: tmpDir }).status, 0);
+    assert.equal(runCli(['keygen', 'repB', '--passphrase-file', passB], { cwd: tmpDir }).status, 0);
+    assert.equal(runCli(['keygen', 'repC', '--passphrase-file', passC], { cwd: tmpDir }).status, 0);
+
+    // fingerprint with repeated -k
+    const fpRes = runCli(['fingerprint', '-k', 'repA.pub.json', '-k', 'repB.pub.json', '--json'], { cwd: tmpDir });
+    assert.equal(fpRes.status, 0, fpRes.stderr);
+    const fps = JSON.parse(fpRes.stdout);
+    assert.equal(fps.length, 2);
+
+    // encrypt & decrypt with repeated -k, --expect-fp, and --passphrase-file
+    const repIn = path.join(tmpDir, 'rep-in.txt');
+    const repSealed = path.join(tmpDir, 'rep.pqseal');
+    const repOut = path.join(tmpDir, 'rep-out.txt');
+    fs.writeFileSync(repIn, 'repeatable-flags-payload');
+
+    const encRep = runCli(
+      [
+        'encrypt', repIn, repSealed,
+        '-k', 'repA.pub.json', '-k', 'repB.pub.json',
+        '--expect-fp', fps[0].hex, '--expect-fp', fps[1].hex,
+        '--threshold', '2',
+      ],
+      { cwd: tmpDir }
+    );
+    assert.equal(encRep.status, 0, encRep.stderr);
+
+    const decRep = runCli(
+      [
+        'decrypt', repSealed, repOut,
+        '-k', 'repA.priv.json', '--key', 'repB.priv.json',
+        '--passphrase-file', passA, '--passphrase-file', passB,
+      ],
+      { cwd: tmpDir }
+    );
+    assert.equal(decRep.status, 0, decRep.stderr);
+    assert.equal(fs.readFileSync(repOut, 'utf8'), 'repeatable-flags-payload');
+
+    // Reject mixing positional keys with -k
+    const mixRes = runCli(['encrypt', repIn, 'repA.pub.json', repSealed, '-k', 'repB.pub.json'], { cwd: tmpDir });
+    assert.equal(mixRes.status, 1);
+    assert.match(mixRes.stderr, /Cannot specify both positional/i);
+
+    // rotate with --old-key and --new-key
+    const repRotated = path.join(tmpDir, 'rep-rot.pqseal');
+    const rotRep = runCli(
+      [
+        'rotate', repSealed, repRotated,
+        '--old-key', 'repA.priv.json', '--old-key', 'repB.priv.json',
+        '--new-key', 'repB.pub.json', '--new-key', 'repC.pub.json',
+        '--passphrase-file', passA, '--passphrase-file', passB,
+        '--threshold', '2',
+      ],
+      { cwd: tmpDir }
+    );
+    assert.equal(rotRep.status, 0, rotRep.stderr);
+
+    // combine with repeated -s / --share
+    const shB = path.join(tmpDir, 'repB.pqshare');
+    const shC = path.join(tmpDir, 'repC.pqshare');
+    const combOut = path.join(tmpDir, 'rep-comb.txt');
+    assert.equal(runCli(['unwrap-share', repRotated, 'repB.priv.json', shB, '--passphrase-file', passB], { cwd: tmpDir }).status, 0);
+    assert.equal(runCli(['unwrap-share', repRotated, 'repC.priv.json', shC, '--passphrase-file', passC], { cwd: tmpDir }).status, 0);
+    const combRes = runCli(['combine', repRotated, combOut, '-s', shB, '--share', shC], { cwd: tmpDir });
+    assert.equal(combRes.status, 0, combRes.stderr);
+    assert.equal(fs.readFileSync(combOut, 'utf8'), 'repeatable-flags-payload');
+
+    // seal-env & run with repeated -k, --passphrase-file, and --only
+    const envIn = path.join(tmpDir, 'rep.env');
+    const envSealed = path.join(tmpDir, 'rep.env.pqseal');
+    fs.writeFileSync(envIn, 'ONE=111\nTWO=222\nTHREE=333\n');
+    const sealEnvRep = runCli(
+      ['seal-env', envIn, envSealed, '-k', 'repA.pub.json', '-k', 'repB.pub.json', '--threshold', '2'],
+      { cwd: tmpDir }
+    );
+    assert.equal(sealEnvRep.status, 0, sealEnvRep.stderr);
+
+    const runRep = runCli(
+      [
+        'run', envSealed,
+        '-k', 'repA.priv.json', '-k', 'repB.priv.json',
+        '--passphrase-file', passA, '--passphrase-file', passB,
+        '--only', 'ONE', '--only', 'THREE',
+        '--', process.execPath, '-e', 'console.log([process.env.ONE, process.env.TWO || "NONE", process.env.THREE].join(","))',
+      ],
+      { cwd: tmpDir }
+    );
+    assert.equal(runRep.status, 0, runRep.stderr);
+    assert.equal(runRep.stdout.trim(), '111,NONE,333');
+
+    // Help mentions PowerShell quoting
+    const helpRes = runCli(['--help'], { cwd: tmpDir });
+    assert.match(helpRes.stdout, /PowerShell/i);
+    assert.match(helpRes.stdout, /"--"/);
+
+    console.log('[PASS] CLI 9: Repeatable flags (-k, -s, --old-key, --new-key, --passphrase-file, --expect-fp, --only) verified');
+  }
+
   console.log('\nAll pq-seal CLI security hardening tests passed successfully.');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

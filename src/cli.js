@@ -86,6 +86,13 @@ Piping (stdin/stdout):
   Status messages are routed to stderr when writing to stdout ("-").
   When reading input from "-", passphrases must come from --passphrase-file or PQ_SEAL_PASSPHRASE.
 
+List flags & PowerShell:
+  Repeatable flags can replace comma lists: -k/--key, --old-key, --new-key, -s/--share,
+  --passphrase-file, --share-passphrase-file, --expect-fp, and --only.
+  Example: pq-seal encrypt in.txt out.pqseal -k a.pub.json -k b.pub.json --threshold 2
+  PowerShell note: quote comma lists ("a.pub.json,b.pub.json") and quote "--" in run
+  (pq-seal run .env.pqseal -k a.priv.json "--" node app.js), or use repeatable flags.
+
 Options:
   --force         Overwrite existing output files (refused by default)
   -v, --version   Show version
@@ -106,6 +113,38 @@ function logInfo(msg, toStderr = false) {
   }
 }
 
+const REPEATABLE_FLAGS = new Set([
+  'key',
+  'old-key',
+  'new-key',
+  'share',
+  'passphrase-file',
+  'share-passphrase-file',
+  'expect-fp',
+  'only',
+]);
+
+function splitListArg(value) {
+  if (value === undefined || value === null) return [];
+  const items = Array.isArray(value) ? value : [value];
+  return items
+    .flatMap((item) => String(item).split(','))
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function setFlagValue(flags, name, value) {
+  if (REPEATABLE_FLAGS.has(name) && flags[name] !== undefined) {
+    if (Array.isArray(flags[name])) {
+      flags[name].push(value);
+    } else {
+      flags[name] = [flags[name], value];
+    }
+  } else {
+    flags[name] = value;
+  }
+}
+
 function parseFlags(rawArgs) {
   const positional = [];
   const flags = {};
@@ -122,6 +161,13 @@ function parseFlags(rawArgs) {
       flags.help = true;
     } else if (arg === '-v') {
       flags.version = true;
+    } else if (arg === '-k' || arg === '-s') {
+      const name = arg === '-k' ? 'key' : 'share';
+      if (i + 1 >= rawArgs.length) {
+        throw new Error(`Missing value for flag "${arg}".`);
+      }
+      setFlagValue(flags, name, rawArgs[i + 1]);
+      i++;
     } else if (arg.startsWith('--')) {
       const name = arg.slice(2);
       if (BOOLEAN_FLAGS.has(name)) {
@@ -130,7 +176,7 @@ function parseFlags(rawArgs) {
         if (i + 1 >= rawArgs.length) {
           throw new Error(`Missing value for flag "--${name}".`);
         }
-        flags[name] = rawArgs[i + 1];
+        setFlagValue(flags, name, rawArgs[i + 1]);
         i++;
       }
     } else {
@@ -248,7 +294,7 @@ function readBoundedJsonFile(filePath, label = 'JSON file', { warnPermissions = 
 
 function verifyExpectedFingerprints(pubKeys, expectFpFlag) {
   if (expectFpFlag === undefined) return;
-  const expectedList = expectFpFlag.split(',').map((s) => s.trim()).filter(Boolean);
+  const expectedList = splitListArg(expectFpFlag);
   if (expectedList.length !== pubKeys.length) {
     throw new Error(
       `Expected ${pubKeys.length} fingerprint(s) in --expect-fp to match ${pubKeys.length} public key(s), got ${expectedList.length}.`
@@ -433,6 +479,9 @@ async function resolveSinglePassphrase(
     throw new Error(`Cannot specify both ${passFlagName} and ${passFileFlagName}.`);
   }
   if (passFileFlag !== undefined) {
+    if (Array.isArray(passFileFlag)) {
+      throw new Error(`${passFileFlagName} may only be specified once for this command.`);
+    }
     return readPassphraseFile(passFileFlag);
   }
   if (passFlag !== undefined) {
@@ -465,7 +514,7 @@ async function unlockCustodianKeys(privKeysArg, flags, { stdinInUse = false } = 
     throw new Error('Cannot specify both --passphrase and --passphrase-file.');
   }
 
-  const privKeyPaths = privKeysArg.split(',').map((s) => s.trim()).filter(Boolean);
+  const privKeyPaths = splitListArg(privKeysArg);
   if (privKeyPaths.length === 0) {
     throw new Error('At least one private key path is required.');
   }
@@ -473,9 +522,7 @@ async function unlockCustodianKeys(privKeysArg, flags, { stdinInUse = false } = 
     readBoundedJsonFile(p, 'private key file', { warnPermissions: true })
   );
 
-  const flagPassFiles = flags['passphrase-file'] !== undefined
-    ? flags['passphrase-file'].split(',').map((s) => s.trim()).filter(Boolean)
-    : [];
+  const flagPassFiles = splitListArg(flags['passphrase-file']);
   if (flags['passphrase-file'] !== undefined && flagPassFiles.length === 0) {
     throw new Error('Passphrase file path cannot be empty.');
   }
@@ -552,17 +599,20 @@ function writeKeypairFiles(pubPath, pubObj, privPath, privObj) {
 }
 
 function loadPublicKeys(pubKeysArg) {
-  return pubKeysArg
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((p) => readBoundedJsonFile(p, 'public key file'));
+  const paths = splitListArg(pubKeysArg);
+  if (paths.length === 0) {
+    throw new Error('At least one public key path is required.');
+  }
+  return paths.map((p) => readBoundedJsonFile(p, 'public key file'));
 }
 async function resolveShareProtectPassphrase(flags, custodianId) {
   if (flags['share-passphrase'] !== undefined && flags['share-passphrase-file'] !== undefined) {
     throw new Error('Cannot specify both --share-passphrase and --share-passphrase-file.');
   }
   if (flags['share-passphrase-file'] !== undefined) {
+    if (Array.isArray(flags['share-passphrase-file'])) {
+      throw new Error('--share-passphrase-file may only be specified once for unwrap-share.');
+    }
     return readPassphraseFile(flags['share-passphrase-file']);
   }
   if (flags['share-passphrase'] !== undefined) {
@@ -582,9 +632,7 @@ async function unlockShareEnvelopes(shareEnvelopes, flags) {
   const encryptedCount = shareEnvelopes.filter((e) => e?.type === 'pq-seal-share-encrypted').length;
   if (encryptedCount === 0) return shareEnvelopes;
 
-  const fileList = flags['share-passphrase-file'] !== undefined
-    ? flags['share-passphrase-file'].split(',').map((s) => s.trim()).filter(Boolean)
-    : [];
+  const fileList = splitListArg(flags['share-passphrase-file']);
   if (fileList.length > 1 && fileList.length !== encryptedCount) {
     throw new Error(`Expected 1 or ${encryptedCount} --share-passphrase-file(s), got ${fileList.length}.`);
   }
@@ -709,7 +757,14 @@ async function main() {
       writeKeypairFiles(pubPath, publicKey, privPath, privateKey);
       console.log(`[+] Generated hybrid signing keypair (ML-DSA-65 + Ed25519, id="${id}"): ${pubPath} & ${privPath}`);
     } else if (command === 'encrypt') {
-      const [inputFile, pubKeysArg, outputFile] = positional;
+      let inputFile, pubKeysArg, outputFile;
+      if (flags.key !== undefined) {
+        if (positional.length > 2) throw new Error('Cannot specify both positional <pubKeys> and -k/--key.');
+        [inputFile, outputFile] = positional;
+        pubKeysArg = flags.key;
+      } else {
+        [inputFile, pubKeysArg, outputFile] = positional;
+      }
       requireArgs(
         'encrypt',
         [['<input>', inputFile], ['<pubKeys>', pubKeysArg], ['<output>', outputFile]],
@@ -763,7 +818,14 @@ async function main() {
         console.log(`[+] Signed ${outputFile} (ML-DSA-65 + Ed25519) -> ${sigOut}`);
       }
     } else if (command === 'decrypt') {
-      const [inputFile, privKeysArg, outputFile] = positional;
+      let inputFile, privKeysArg, outputFile;
+      if (flags.key !== undefined) {
+        if (positional.length > 2) throw new Error('Cannot specify both positional <privKeys> and -k/--key.');
+        [inputFile, outputFile] = positional;
+        privKeysArg = flags.key;
+      } else {
+        [inputFile, privKeysArg, outputFile] = positional;
+      }
       requireArgs(
         'decrypt',
         [['<input>', inputFile], ['<privKeys>', privKeysArg], ['<output>', outputFile]],
@@ -827,7 +889,12 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         toStdout
       );
     } else if (command === 'rotate') {
-      const [inputFile, oldPrivArg, newPubArg, outArg] = positional;
+      const rem = [...positional];
+      const inputFile = rem.shift();
+      const oldPrivArg = flags['old-key'] !== undefined ? flags['old-key'] : rem.shift();
+      const newPubArg = flags['new-key'] !== undefined ? flags['new-key'] : rem.shift();
+      const outArg = rem.shift();
+      if (rem.length > 0) throw new Error('Unexpected extra positional arguments for rotate (do not mix positional keys with --old-key/--new-key).');
       const inPlace = Boolean(flags['in-place']);
       const outputFile = inPlace ? (outArg || inputFile) : outArg;
       requireArgs(
@@ -853,7 +920,14 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         );
       }
     } else if (command === 'seal-env') {
-      const [inputFile, pubKeysArg, outputFile] = positional;
+      let inputFile, pubKeysArg, outputFile;
+      if (flags.key !== undefined) {
+        if (positional.length > 2) throw new Error('Cannot specify both positional <pubKeys> and -k/--key.');
+        [inputFile, outputFile] = positional;
+        pubKeysArg = flags.key;
+      } else {
+        [inputFile, pubKeysArg, outputFile] = positional;
+      }
       requireArgs(
         'seal-env',
         [['<input.env>', inputFile], ['<pubKeys>', pubKeysArg], ['<out.env.pqseal>', outputFile]],
@@ -891,7 +965,14 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         );
       }
     } else if (command === 'unseal-env') {
-      const [inputFile, privKeysArg, outputFile] = positional;
+      let inputFile, privKeysArg, outputFile;
+      if (flags.key !== undefined) {
+        if (positional.length > 2) throw new Error('Cannot specify both positional <privKeys> and -k/--key.');
+        [inputFile, outputFile] = positional;
+        privKeysArg = flags.key;
+      } else {
+        [inputFile, privKeysArg, outputFile] = positional;
+      }
       requireArgs(
         'unseal-env',
         [['<in.env.pqseal>', inputFile], ['<privKeys>', privKeysArg], ['<out.env>', outputFile]],
@@ -920,7 +1001,12 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         toStdout
       );
     } else if (command === 'rotate-env') {
-      const [inputFile, oldPrivArg, newPubArg, outArg] = positional;
+      const rem = [...positional];
+      const inputFile = rem.shift();
+      const oldPrivArg = flags['old-key'] !== undefined ? flags['old-key'] : rem.shift();
+      const newPubArg = flags['new-key'] !== undefined ? flags['new-key'] : rem.shift();
+      const outArg = rem.shift();
+      if (rem.length > 0) throw new Error('Unexpected extra positional arguments for rotate-env (do not mix positional keys with --old-key/--new-key).');
       const inPlace = Boolean(flags['in-place']);
       const outputFile = inPlace ? (outArg || inputFile) : outArg;
       requireArgs(
@@ -984,7 +1070,10 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
         `[+] VALID hybrid signature (ML-DSA-65 + Ed25519) by "${sanitizeTerminalText(res.signerId)}" (${signFp.short}, SHA-256: ${res.fileSha256})`
       );
     } else if (command === 'fingerprint') {
-      const [pubKeysArg] = positional;
+      if (flags.key !== undefined && positional.length > 0) {
+        throw new Error('Cannot specify both positional <pubKeys> and -k/--key.');
+      }
+      const pubKeysArg = flags.key !== undefined ? flags.key : positional[0];
       requireArgs(
         'fingerprint',
         [['<pubKeys>', pubKeysArg]],
@@ -1073,14 +1162,21 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      `(${res.threshold.m}-of-${res.threshold.n}, ${res.format})`
    );
  } else if (command === 'combine') {
-   const [inputFile, sharesArg, outputFile] = positional;
+   let inputFile, sharesArg, outputFile;
+   if (flags.share !== undefined) {
+     if (positional.length > 2) throw new Error('Cannot specify both positional <shares> and -s/--share.');
+     [inputFile, outputFile] = positional;
+     sharesArg = flags.share;
+   } else {
+     [inputFile, sharesArg, outputFile] = positional;
+   }
    requireArgs(
      'combine',
      [['<input>', inputFile], ['<shares>', sharesArg], ['<output>', outputFile]],
      'pq-seal combine <input> <shares> <output> [--share-passphrase-file <files>] [--force]'
    );
    assertOutputPathAvailable(outputFile, flags.force);
-   const sharePaths = sharesArg.split(',').map((s) => s.trim()).filter(Boolean);
+   const sharePaths = splitListArg(sharesArg);
    const shareEnvelopes = sharePaths.map((p) => readBoundedJsonFile(p, 'share file'));
    const targetInfo = await inspectFile(inputFile);
    const neededEnvelopes = shareEnvelopes.slice(0, targetInfo.threshold.m);
@@ -1090,7 +1186,14 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      `[+] Combined ${res.threshold.m}-of-${res.threshold.n} shares & decrypted ${inputFile} (${res.format}) -> ${outputFile}`
    );
    } else if (command === 'run') {
-   const [inputFile, privKeysArg] = positional;
+   let inputFile, privKeysArg;
+   if (flags.key !== undefined) {
+     if (positional.length > 1) throw new Error('Cannot specify both positional <privKeys> and -k/--key.');
+     [inputFile] = positional;
+     privKeysArg = flags.key;
+   } else {
+     [inputFile, privKeysArg] = positional;
+   }
    const [targetCmd, ...targetArgs] = passthrough;
    requireArgs(
      'run',
@@ -1114,10 +1217,7 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    }
    let onlyOpt;
    if (flags.only !== undefined) {
-     if (typeof flags.only !== 'string' || !flags.only.trim()) {
-       throw new Error('--only requires a comma-separated list of environment variable names.');
-     }
-     onlyOpt = flags.only.split(',').map((s) => s.trim()).filter(Boolean);
+     onlyOpt = splitListArg(flags.only);
      if (onlyOpt.length === 0) {
        throw new Error('--only requires at least one environment variable name.');
      }
