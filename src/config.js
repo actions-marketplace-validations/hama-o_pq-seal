@@ -38,6 +38,29 @@ function assertSafeRelativePath(rawPath, fieldName, baseDir) {
   if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: path escapes project directory ("${value}").`);
   }
+
+  // Symlink containment check: verify existing target or nearest existing ancestor stays inside baseDir
+  let realBase = resolvedBase;
+  try {
+    realBase = fs.realpathSync(resolvedBase);
+  } catch {
+    // baseDir may not exist in pure unit tests
+  }
+  let probe = resolvedTarget;
+  while (probe && probe !== resolvedBase) {
+    if (fs.existsSync(probe)) {
+      const realProbe = fs.realpathSync(probe);
+      const realRel = path.relative(realBase, realProbe);
+      if (realRel.startsWith('..') || path.isAbsolute(realRel) || (probe === resolvedTarget && (!realRel || realRel === '.'))) {
+        throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: symlink escapes project directory ("${value}").`);
+      }
+      break;
+    }
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+
   return value;
 }
 

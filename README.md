@@ -79,7 +79,7 @@ pq-seal keygen alice
 pq-seal init --env .env.pqseal -k alice.priv.json --pub-key alice.pub.json
 
 # 3. Seal your .env values (variable names stay Git-diffable)
-pq-seal seal-env .env
+pq-seal seal-env .env --trust-config
 
 # 4. Run your app with secrets injected in memory only (no plaintext .env on disk)
 pq-seal run -- node app.js
@@ -282,7 +282,7 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 | Community review | In progress: [PR #7](https://github.com/hama-o/pq-seal/pull/7) (web/CLI `.env` quote-parsing parity, fixed as `F-15`, credited in [CHANGELOG.md](CHANGELOG.md)); [Issue #5](https://github.com/hama-o/pq-seal/issues/5) open for further review |
 | Independent third-party cryptographic audit | **Not yet done.** Actively seeking reviewers |
 
-Community reviews and contributions are not a substitute for a formal audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets. Frozen review target: tag `audit-v3.12.1`. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Community reviews and contributions are not a substitute for a formal audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets. Frozen review target: tag [`audit-v3.12.1`](https://github.com/hama-o/pq-seal/releases/tag/audit-v3.12.1) (branch `audit/3.12.x`). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## GitHub Actions (CI/CD)
 Decrypt `.env.pqseal`, rotate keys, inspect metadata, or verify & decrypt build artifacts in one step:

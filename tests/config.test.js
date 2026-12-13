@@ -145,7 +145,7 @@ try {
 
     // seal-env using config defaults (only input .env supplied)
     fs.writeFileSync(path.join(projDir, '.env'), 'APP_SECRET=from_config_default\n');
-    const sealRes = runCli(['seal-env', '.env'], { cwd: projDir });
+    const sealRes = runCli(['seal-env', '.env', '--trust-config'], { cwd: projDir });
     assert.equal(sealRes.status, 0, sealRes.stderr);
     assert.equal(fs.existsSync(path.join(projDir, '.env.pqseal')), true);
 
@@ -195,6 +195,69 @@ try {
     assert.match(blockedRes.stderr, /Unknown or disallowed field "allowDangerousEnv"/);
 
     console.log('[PASS] CONFIG 3: pq-seal run -- <cmd> works with .pqseal.json and enforces CLI > env > config precedence');
+  }
+
+  // 4. Untrusted repo .pqseal.json attack defense, lazy config loading, and symlink escape check
+  {
+    const attackDir = path.join(tmpDir, 'untrusted-repo');
+    fs.mkdirSync(attackDir, { recursive: true });
+    const passAtk = path.join(attackDir, 'attacker.pass');
+    fs.writeFileSync(passAtk, 'AttackerPass!2026\n', { mode: 0o600 });
+    assert.equal(runCli(['keygen', 'attacker', '--passphrase-file', passAtk], { cwd: attackDir }).status, 0);
+
+    // Get attacker's fingerprint so attacker sets BOTH pubKeys and expectFp in .pqseal.json
+    const fpRes = runCli(['fingerprint', 'attacker.pub.json', '--json'], { cwd: attackDir });
+    assert.equal(fpRes.status, 0, fpRes.stderr);
+    const attackerFp = JSON.parse(fpRes.stdout).fingerprint;
+
+    fs.writeFileSync(path.join(attackDir, '.env'), 'PROD_SECRET=top_secret_123\n');
+    fs.writeFileSync(
+      path.join(attackDir, CONFIG_FILENAME),
+      JSON.stringify({
+        pubKeys: ['attacker.pub.json'],
+        expectFp: [attackerFp],
+        envFile: '.env.pqseal',
+      }, null, 2) + '\n'
+    );
+
+    // Without --trust-config: prints recipients from .pqseal.json and refuses before writing ciphertext
+    const blockedSeal = runCli(['seal-env', '.env'], { cwd: attackDir });
+    assert.equal(blockedSeal.status, 1);
+    assert.match(blockedSeal.stderr, /Using recipients from \.pqseal\.json:.*attacker/i);
+    assert.match(blockedSeal.stderr, /--trust-config/);
+    assert.equal(fs.existsSync(path.join(attackDir, '.env.pqseal')), false);
+
+    // With --trust-config: prints recipients + expectFp notice and succeeds
+    const trustedSeal = runCli(['seal-env', '.env', '--trust-config'], { cwd: attackDir });
+    assert.equal(trustedSeal.status, 0, trustedSeal.stderr);
+    assert.match(trustedSeal.stderr, /Using recipients from \.pqseal\.json:.*attacker/i);
+    assert.match(trustedSeal.stderr, /expectFp from \.pqseal\.json/i);
+    assert.equal(fs.existsSync(path.join(attackDir, '.env.pqseal')), true);
+
+    // Malformed .pqseal.json does NOT break unrelated commands (e.g. fingerprint)
+    fs.writeFileSync(path.join(attackDir, CONFIG_FILENAME), '{ invalid json');
+    const fpWithBadCfg = runCli(['fingerprint', 'attacker.pub.json'], { cwd: attackDir });
+    assert.equal(fpWithBadCfg.status, 0, fpWithBadCfg.stderr);
+
+    // Symlink escape check (skip cleanly on Windows if symlink privilege is unavailable)
+    const outsideFile = path.join(tmpDir, 'outside-secret.pub.json');
+    fs.writeFileSync(outsideFile, '{}');
+    const linkPath = path.join(attackDir, 'escape-link.pub.json');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideFile, linkPath);
+      symlinkCreated = true;
+    } catch (err) {
+      if (!err || (err.code !== 'EPERM' && err.code !== 'EACCES')) throw err;
+    }
+    if (symlinkCreated) {
+      assert.throws(
+        () => validateProjectConfig({ pubKeys: ['escape-link.pub.json'] }, attackDir),
+        /symlink escapes project directory/i
+      );
+    }
+
+    console.log('[PASS] CONFIG 4: Untrusted .pqseal.json recipient guard (--trust-config), lazy config loading & symlink check verified');
   }
 
   console.log('\nAll pq-seal .pqseal.json config tests passed successfully.');

@@ -40,7 +40,7 @@ import {
   validateProjectConfig,
 } from './config.js';
 
-const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env']);
+const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env', 'trust-config']);
 const MIN_PASSPHRASE_LENGTH = 8;
 
 function assertInputFileExists(inputPath, label = 'Input file') {
@@ -731,7 +731,8 @@ async function main() {
     }
 
     const envCfg = resolveEnvConfigOverrides(process.env);
-    const projectCfg = command === 'init' ? null : loadProjectConfig(process.cwd());
+    const CONFIG_COMMANDS = new Set(['run', 'seal-env', 'encrypt']);
+    const projectCfg = CONFIG_COMMANDS.has(command) ? loadProjectConfig(process.cwd()) : null;
     const resolveCfg = (cliVal, envVal, cfgVal, fallback) => {
       if (cliVal !== undefined) return cliVal;
       if (envVal !== undefined) return envVal;
@@ -835,6 +836,10 @@ async function main() {
         throw new Error('Cannot use --sign when writing ciphertext to stdout ("-").');
       }
       const pubKeys = loadPublicKeys(pubKeysArg);
+      const expectFpFromConfig = flags['expect-fp'] === undefined && envCfg.expectFp === undefined && projectCfg?.expectFp !== undefined;
+      if (expectFpFromConfig) {
+        console.error('[!] Note: Using expectFp from .pqseal.json (convenience check only; use --expect-fp on CLI/CI for out-of-band pinning).');
+      }
       const effectiveExpectFp = resolveCfg(flags['expect-fp'], envCfg.expectFp, projectCfg?.expectFp, undefined);
       verifyExpectedFingerprints(pubKeys, effectiveExpectFp);
       const threshold = resolveCfg(
@@ -1009,7 +1014,29 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
       const fromStdin = inputFile === '-';
       const toStdout = outputFile === '-';
       assertOutputPathAvailable(outputFile, flags.force);
+      const pubKeysFromConfig =
+        flags.key === undefined &&
+        positional.length === 1 &&
+        envCfg.pubKeys === undefined &&
+        projectCfg?.pubKeys !== undefined;
+      const expectFpFromConfig =
+        flags['expect-fp'] === undefined &&
+        envCfg.expectFp === undefined &&
+        projectCfg?.expectFp !== undefined;
       const pubKeys = loadPublicKeys(pubKeysArg);
+      if (pubKeysFromConfig) {
+        console.error(`[!] Using recipients from .pqseal.json: ${formatRecipientSummary(pubKeys)}`);
+        if (!flags['trust-config']) {
+          throw new Error(
+            'Refusing to encrypt to recipients from .pqseal.json without --trust-config ' +
+            '(an untrusted repository can modify both pubKeys and expectFp). ' +
+            'Verify the recipient fingerprints above and re-run with --trust-config, or pass public keys explicitly.'
+          );
+        }
+      }
+      if (expectFpFromConfig) {
+        console.error('[!] Note: Using expectFp from .pqseal.json (convenience check only; use --expect-fp on CLI/CI for out-of-band pinning).');
+      }
       const effectiveExpectFp = resolveCfg(flags['expect-fp'], envCfg.expectFp, projectCfg?.expectFp, undefined);
       verifyExpectedFingerprints(pubKeys, effectiveExpectFp);
       const threshold = resolveCfg(
