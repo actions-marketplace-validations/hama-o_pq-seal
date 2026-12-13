@@ -257,23 +257,32 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 * **No guaranteed memory wiping or hardware constant-time guarantees in JS:** Sensitive `Buffer`s are zeroed in `finally` blocks where possible, but Node.js/V8 garbage collection, immutable strings, and JIT compilation prevent hardware-level guarantees.
 * **No cloud KMS, HSM, or hardware token integration:** Keys are local passphrase-encrypted JSON files (no AWS/GCP/Azure KMS, HashiCorp Vault, PKCS#11, or YubiKey backend), and there is no built-in PKI/CA.
 * **No retroactive revocation or metadata hiding:** Rotating keys does not invalidate historical copies in `git history` or old backups; file sizes, recipient IDs, and `.env` variable names/comments/approximate value lengths remain visible.
-* **No secret storage in config:** `.pqseal.json` strictly rejects passphrases, passphrase files, and security-weakening options.
+* **No secret storage or out-of-band pinning in config:** `.pqseal.json` strictly rejects passphrases, passphrase files, and security-weakening options. Because `.pqseal.json` lives in the repository, `expectFp` inside it is a convenience check only—not out-of-band pinning (an attacker who controls a cloned repo could change both `pubKeys` and `expectFp`). For real pinning, always pass `--expect-fp` on the CLI or in CI.
 
 ## Comparison with `age` and `SOPS`
 | Capability | `pq-seal` | `age` | `SOPS` |
 | :--- | :--- | :--- | :--- |
-| **Post-quantum hybrid encryption** | Built-in default (ML-KEM-768 + X25519 custom transcript combiner) | Opt-in hybrid ML-KEM-768 + X25519 recipients (in newer `age` releases) | Via `age` key backend |
+| **Post-quantum hybrid encryption** | Built-in default (ML-KEM-768 + X25519, custom transcript combiner — see [SPEC.md Section 4.1](SPEC.md#41-design-rationale-custom-x-wing-inspired-combiner-vs-ietf-x-wing--hpke)) | Native hybrid ML-KEM-768 + X25519 recipients (since 1.3.0; default for new keys in 1.4.0) | Via `age` key backend |
 | **Native M-of-N threshold (Shamir)** | Built-in (`--threshold M`) + cross-device `.pqshare` transport | No native Shamir splitting (multi-recipient is 1-of-N) | Supported via key groups (`--shamir-secret-sharing-threshold`) |
 | **Diff-friendly structured encryption** | `.env` value-only encryption with key-binding AAD | Whole-file / stream encryption only | YAML, JSON, ENV, INI, binary |
 | **Built-in detached signatures** | Hybrid ML-DSA-65 + Ed25519 with timestamp freshness checks | No (encryption only, by design) | No (internal MAC authentication only) |
 | **In-memory secret execution** | `pq-seal run` (dangerous-env blocklist + `--only`) | External wrapper / piping | `sops exec-env` / `sops exec-file` |
-| **Cloud KMS / HSM / SSH keys** | Not supported (local passphrase-encrypted JSON keys) | SSH keys + plugin ecosystem (e.g. YubiKey, KMS plugins) | Native AWS/GCP/Azure KMS, HashiCorp Vault, PGP, `age` |
-| **Runtime & maturity** | Node.js (>=20) + browser Web UI; no third-party audit yet | Static Go binary (and Rust `rage`); widely adopted & audited | Static Go binary (CNCF); widely adopted |
+| **Cloud KMS / HSM / SSH keys** | Not supported (local passphrase-encrypted JSON keys) | SSH keys + plugins (e.g. YubiKey) | Native AWS/GCP/Azure KMS, HashiCorp Vault (Transit), PGP, `age` |
+| **Runtime & maturity** | Node.js (>=20.19) + browser Web UI; no third-party audit yet | Static Go binary; widely adopted | Static Go binary; widely adopted |
 
-**When to choose which:** Use `age` for minimal, audited file encryption with SSH or hardware-token plugins; use `SOPS` for multi-format (YAML/JSON) secrets backed by cloud KMS; use `pq-seal` when you want a self-contained Node.js/CLI (and offline Web UI) workflow with default post-quantum hybrid encryption, built-in M-of-N Shamir threshold recovery, detached hybrid signatures, and `.env` in-memory execution without cloud KMS dependencies.
+*Comparison last verified: December 2026.*
+
+**When to choose which:** Use `age` for minimal, widely used file encryption (now post-quantum by default); use `SOPS` for structured secrets backed by cloud KMS; use `pq-seal` when you need **built-in hybrid signatures, cross-device threshold share transport (`.pqshare`), and an offline Web UI** alongside post-quantum encryption and `.env` execution, without cloud KMS dependencies.
 
 ## Security & Audit Status
-This project has completed an internal self-audit with documented findings and remediations ([AUDIT.md](AUDIT.md)), a formal protocol specification with deterministic Known-Answer Tests ([SPEC.md](SPEC.md)), and an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), but has **not** undergone an independent third-party cryptographic audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets.
+
+| Stage | Status |
+| :--- | :--- |
+| Internal self-audit | Done: findings and remediations in [AUDIT.md](AUDIT.md), formal spec & KATs in [SPEC.md](SPEC.md), threat model in [THREAT_MODEL.md](THREAT_MODEL.md) |
+| Community review | In progress: [PR #7](https://github.com/hama-o/pq-seal/pull/7) (web/CLI `.env` quote-parsing parity, fixed as `F-15`, credited in [CHANGELOG.md](CHANGELOG.md)); [Issue #5](https://github.com/hama-o/pq-seal/issues/5) open for further review |
+| Independent third-party cryptographic audit | **Not yet done.** Actively seeking reviewers |
+
+Community reviews and contributions are not a substitute for a formal audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets. Frozen review target: tag `audit-v3.12.1`. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## GitHub Actions (CI/CD)
 Decrypt `.env.pqseal`, rotate keys, inspect metadata, or verify & decrypt build artifacts in one step:

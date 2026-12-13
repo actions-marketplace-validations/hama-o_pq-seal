@@ -51,6 +51,14 @@ The following issues were identified through adversarial self-testing, external 
 | **F-14** | Low | **Silent file overwrites, weak keygen passphrases, and macOS FIFO hangs:** Output files could be overwritten without intent, short passphrases were accepted on keygen, and mixed `FileHandle`/stream reads hung on macOS FIFOs and `/dev/fd/*`. | Enforced `--force` for overwrites, 8-char minimum passphrase on `keygen`/`keygen-sign`, and sequential `FileHandle.read(..., null)` for non-regular files (`tests/v310-hardening.test.js`). | `v3.10.0` |
 | **F-15** | Medium | **Browser `.env` escaped-quote fail-closed parity gap:** F-13 hardened `hasUnclosedQuote` in `src/env.js` for `'`, `"`, and `` ` ``, but `docs/pqseal-web.js` still used a naive `indexOf` for single quotes and backticks. An escaped quote such as `KEY='abc\'` was therefore treated as closed by the Web UI and accepted for sealing, while the CLI rejected the same input as an unclosed quote. This breaks fail-closed parity and can create a `dotenv` multiline/line-injection differential between Web-sealed and CLI-sealed `.env` files (issue #5, review areas 2 and 4). | Made the Web `hasUnclosedQuote` escape-aware for all three quote delimiters, mirroring `src/env.js`, and added a CLI/Web parser-parity regression in `tests/web-interop.test.js`. | `v3.12.0` (PR #7 by `@flaviomartil`) |
 
+
+### Community Findings
+External community-reported findings are tracked here alongside internal findings (and do not constitute a formal third-party audit):
+
+| ID | PR / Issue | Reporter | Issue | Fix & Verification |
+| :--- | :--- | :--- | :--- | :--- |
+| **F-15** | [PR #7](https://github.com/hama-o/pq-seal/pull/7) / [Issue #5](https://github.com/hama-o/pq-seal/issues/5) | `@flaviomartil` | Browser `.env` `hasUnclosedQuote` did not handle backslash-escaped single quotes or backticks, breaking fail-closed parity with `src/env.js`. | Made `docs/pqseal-web.js` escape-aware across `'`, `"`, and `\``; added `WebInterop 5` regression test in `tests/web-interop.test.js` (`v3.12.0`). |
+
 ## 3. Known Limitations & Honest Disclosure
 
 1. **JavaScript Runtime Memory Zeroization:** While sensitive `Buffer` objects (`dek`, `shares`, `coeffs`) are explicitly zeroed via `.fill(0)` in `finally` blocks, V8 garbage collection may retain copies of strings (e.g., passphrases or Base64 keys) in heap memory until collected.
