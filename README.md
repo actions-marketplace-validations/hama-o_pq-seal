@@ -219,6 +219,31 @@ pq-seal unwrap-share vault.pqseal alice.priv.json alice.pqshare --protect
 pq-seal pre-commit --install
 ```
 
+### 10. Read-Only Security Audit (`doctor`)
+
+```bash
+# Audit the current directory (or pass a target directory)
+pq-seal doctor [dir]
+
+# Machine-readable JSON output for CI
+pq-seal doctor --json
+
+# Fail (exit 1) on warnings as well as errors
+pq-seal doctor --strict
+```
+
+**What `doctor` checks (non-recursive, read-only, offline):**
+- Private key JSON validity and `0600` permissions on Unix (`*.priv.json`, `*.sign.priv.json`).
+- `.pqseal.json` schema validity, plus warnings for `expectFp` and `pubKeys` inside a repository file.
+- Sealed file headers (`*.pqseal`, `*.env.pqseal`) via `inspectFile`, including unencrypted/unrecognized lines and key-count mismatches.
+- Plaintext `.env` files (excluding `.env.pqseal` and `.env.example`/`.sample`/`.template`) and unprotected `.pqshare` files.
+- Signature envelopes (`*.pqsig`) for valid JSON, legacy `v2` format, and missing target files.
+- Git pre-commit hook installation (`.git/hooks/pre-commit` only; custom `core.hooksPath` setups such as Husky are not inspected), Node.js `engines.node` compatibility, and risky `PQ_SEAL_PASSPHRASE` / `PQ_SEAL_SHARE_PASSPHRASE` environment variables.
+- Intended for project directories (scans up to 200 entries non-recursively; not designed for system root directories).
+
+**What `doctor` does NOT do:**
+- Never decrypts files or keys, never verifies cryptographic signatures (no public keys required), never prompts for passphrases, never writes to disk, never follows symlinks, and never makes network calls.
+
 ## Windows & PowerShell
 PowerShell parses unquoted commas as arrays and consumes bare `--` as its own argument separator. Use one of these safe forms:
 
@@ -248,6 +273,8 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 | **Decrypt File (1 MB)** | 16.68 ms *(chunked + atomic fsync)* | 10.41 ms *(whole-file write)* |
 | **Quantum Resistant?** | Hybrid ML-KEM-768 (FIPS 203) + X25519 | No (Vulnerable to Shor's Algorithm) |
 
+
+> **Streaming & file-size limits:** `encrypt`, `decrypt`, `combine`, and `sign` process files via streaming in 64 KB chunks with constant memory (~90 MB) for any practical file size (tested on 600 MB archives; ~0.03% authentication-tag overhead). The 10 MB limit (`MAX_ENV_FILE_SIZE`) applies only to `.env` files (`seal-env`), and 256 KB applies to JSON keys and signatures. Use the CLI (not the browser web UI) for large files.
 
 ## What `pq-seal` Does NOT Do
 * **No independent third-party audit yet:** Primitives come from `@noble/post-quantum` and Node.js `node:crypto`, and the repository includes internal self-audit docs and KATs, but has not undergone an external cryptographic audit.

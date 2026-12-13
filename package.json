@@ -37,7 +37,7 @@
     "url": "https://github.com/hama-o/pq-seal/issues"
   },
   "scripts": {
-    "test": "node tests/security.test.js && node tests/vectors.test.js && node tests/fuzz.test.js && node tests/env.test.js && node tests/rotate.test.js && node tests/cli.test.js && node tests/shamir.test.js && node tests/inspect.test.js && node tests/stdio.test.js && node tests/compat-v2.test.js && node tests/hardening-v39.test.js && node tests/web-interop.test.js && node tests/kat.test.js && node tests/hardening-v391.test.js && node tests/hardening-v310.test.js && npm run test:types && node tests/v311-shares-time.test.js && node tests/v312-run-sharepass.test.js && node tests/config.test.js && node tests/ceremony.test.js && node tests/migration.test.js && node tests/empty-input.test.js",
+    "test": "node tests/security.test.js && node tests/vectors.test.js && node tests/fuzz.test.js && node tests/env.test.js && node tests/rotate.test.js && node tests/cli.test.js && node tests/shamir.test.js && node tests/inspect.test.js && node tests/stdio.test.js && node tests/compat-v2.test.js && node tests/hardening-v39.test.js && node tests/web-interop.test.js && node tests/kat.test.js && node tests/hardening-v391.test.js && node tests/hardening-v310.test.js && npm run test:types && node tests/v311-shares-time.test.js && node tests/v312-run-sharepass.test.js && node tests/config.test.js && node tests/ceremony.test.js && node tests/migration.test.js && node tests/empty-input.test.js && node tests/doctor.test.js",
     "test:inspect": "node tests/inspect.test.js",
     "test:stdio": "node tests/stdio.test.js",
     "test:types": "tsc -p tsconfig.types.json",

@@ -39,8 +39,9 @@ import {
   resolveEnvConfigOverrides,
   validateProjectConfig,
 } from './config.js';
+import { runDoctor } from './doctor.js';
 
-const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env', 'trust-config', 'allow-empty']);
+const BOOLEAN_FLAGS = new Set(['in-place', 'help', 'version', 'json', 'force', 'no-override', 'protect', 'install', 'allow-dangerous-env', 'trust-config', 'allow-empty', 'strict']);
 const MIN_PASSPHRASE_LENGTH = 8;
 
 function assertInputFileExists(inputPath, label = 'Input file') {
@@ -117,6 +118,7 @@ Usage:
   pq-seal run <in.env.pqseal> <privKey1[,privKey2,...]> [--passphrase-file <f1[,f2,...]>] [--verify <signPub> [--sig <file.pqsig>]] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]
   pq-seal pre-commit [file1 file2...] [--install [--force]]
   pq-seal init [--env <.env.pqseal>] [-k <privKey>] [--pub-key <pubKey>] [--expect-fp <fp>] [--threshold <M>] [--force]
+  pq-seal doctor [dir] [--json] [--strict]
 
   Key verification:
   Use --expect-fp <fp1[,fp2,...]> with encrypt, seal-env, rotate, rotate-env, verify, or decrypt --verify
@@ -1389,6 +1391,25 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
      process.exit(1);
    }
    console.log(`[+] pre-commit check passed (${res.checkedCount} candidate file(s) verified).`);
+    } else if (command === 'doctor') {
+      if (positional.length > 1) {
+        throw new Error('Usage: pq-seal doctor [dir] [--json] [--strict]');
+      }
+      const targetDir = positional[0] || process.cwd();
+      const result = await runDoctor(targetDir);
+      if (flags.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        for (const f of result.findings) {
+          const filePart = f.file ? ` (${f.file})` : '';
+          console.log(`[${f.level}] ${f.code}${filePart}: ${f.message}`);
+        }
+        const s = result.summary;
+        console.log(`\nSummary: ${s.ok} ok, ${s.info} info, ${s.warn} warn, ${s.fail} fail (${s.total} total)`);
+      }
+      if (result.summary.fail > 0 || (flags.strict && result.summary.warn > 0)) {
+        process.exitCode = 1;
+      }
     } else {
       showHelp();
     }

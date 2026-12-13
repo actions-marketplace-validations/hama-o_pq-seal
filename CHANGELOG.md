@@ -3,6 +3,9 @@
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
 ## [Unreleased]
+### Added
+- **Read-Only Security Audit (`pq-seal doctor`, `src/doctor.js`):** Added an offline, non-recursive directory auditor (`pq-seal doctor [dir] [--json] [--strict]`) that checks private key JSON/permissions, `.pqseal.json` schema and repository-trust warnings, sealed file headers (`*.pqseal`/`*.env.pqseal`), plaintext `.env` and unprotected `.pqshare` files, `.pqsig` envelopes, Git pre-commit hook installation, Node.js `engines.node`, and passphrase environment variables?without decrypting, prompting for passphrases, following symlinks, or writing files. All output is sanitized against ANSI/OSC control sequences.
+
 ### Safety
 - **Empty-Input Pipeline Guard (`--allow-empty`):** `seal-env` now refuses to write an output file when 0 variables are found (empty input or comments-only `.env`), and `encrypt -` refuses 0-byte `stdin` streams before creating any output file or writing to `stdout`. This prevents silent data loss when an upstream pipe producer (such as `age -d` or `sops decrypt`) fails without `pipefail`. Pass `--allow-empty` to explicitly permit empty sealing.
 
