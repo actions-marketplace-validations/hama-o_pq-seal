@@ -7,11 +7,11 @@
 
 | Version | Supported | Status |
 | :--- | :--- | :--- |
-| `v3.12.x` | Yes | Current release line (`pq-seal run`, passphrase-protected `.pqshare`, `pre-commit` guard, CLI/Web `.env` quote parity `F-15`) |
-| `v3.10.x – v3.11.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.12.x` recommended) |
+| `v3.13.x` | Yes | Current release line (`pq-seal doctor`, `--allow-empty` guard, config error redaction, `pq-seal run`, protected `.pqshare`, `pre-commit` guard) |
+| `v3.10.x – v3.12.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.13.x` recommended) |
 | `< v3.10.0` | No | End of life |
 
-> **Backward Compatibility:** `v3.12.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
+> **Backward Compatibility:** `v3.13.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
 
 ## Operational Security Warnings
 

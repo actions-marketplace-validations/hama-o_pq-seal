@@ -1,6 +1,6 @@
 # pq-seal v3 Cryptographic Protocol Specification
 
-- **Status:** Stable (Reference Implementation: v3.11.0)
+- **Status:** Stable (Reference Implementation: v3.13.0)
 - **Protocol Identifier:** `pq-seal-v3` (with backward-compatible read/decrypt/verify/rotate support for legacy `pq-seal-v2`)
 - **Primary Goals:** Post-Quantum Hybrid Encryption, Streaming Large-File Support, Passphrase-Protected Keys, M-of-N Threshold Secret Sharing, and Fail-Closed `.env` Value Sealing.
 
