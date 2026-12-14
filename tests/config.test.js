@@ -260,6 +260,48 @@ try {
     console.log('[PASS] CONFIG 4: Untrusted .pqseal.json recipient guard (--trust-config), lazy config loading & symlink check verified');
   }
 
+  // 5. Malformed .pqseal.json & validation errors must never leak file content
+  {
+    const leakDir = path.join(tmpDir, 'leak-check');
+    fs.mkdirSync(leakDir, { recursive: true });
+    fs.writeFileSync(path.join(leakDir, CONFIG_FILENAME), 'SECRET_TOKEN_abc123 {not json', 'utf8');
+    fs.writeFileSync(path.join(leakDir, 'dummy.txt'), 'hello\n', 'utf8');
+    fs.writeFileSync(path.join(leakDir, '.env'), 'A=1\n', 'utf8');
+
+    assert.throws(() => loadProjectConfig(leakDir), (err) => {
+      assert.equal(err.message, 'Invalid JSON in .pqseal.json.');
+      assert.equal(err.message.includes('SECRET'), false);
+      return true;
+    });
+    assert.throws(
+      () => validateProjectConfig({ expectFp: ['a'.repeat(64), 'SECRET_FP'] }, leakDir),
+      (err) => err.message.includes('expectFp[1]') && !err.message.includes('SECRET_FP')
+    );
+    assert.throws(
+      () => validateProjectConfig({ pubKeys: ['ok.pub.json', '/SECRET_PATH'] }, leakDir),
+      (err) => err.message.includes('pubKeys[1]') && !err.message.includes('SECRET_PATH')
+    );
+    assert.throws(() => validateProjectConfig({ ['\u001b[31m' + 'k'.repeat(80)]: 1 }, leakDir), (err) => {
+      assert.equal(err.message.includes('\u001b'), false);
+      assert.equal(err.message.includes('k'.repeat(70)), false);
+      return true;
+    });
+
+    for (const args of [
+      ['seal-env', '.env', 'missing.pub.json', 'out.env.pqseal'],
+      ['encrypt', 'dummy.txt', 'missing.pub.json', 'out.pqseal'],
+      ['run', '--', process.execPath, '-e', 'process.exit(0)'],
+      ['doctor'],
+      ['doctor', '--json'],
+    ]) {
+      const r = runCli(args, { cwd: leakDir });
+      assert.equal(r.status, 1, args.join(' '));
+      assert.equal(r.stdout.includes('SECRET'), false, 'stdout leaked: ' + args.join(' '));
+      assert.equal(r.stderr.includes('SECRET'), false, 'stderr leaked: ' + args.join(' '));
+    }
+    console.log('[PASS] CONFIG 5: Malformed .pqseal.json & validation errors never leak content in seal-env, encrypt, or doctor');
+  }
+
   console.log('\nAll pq-seal .pqseal.json config tests passed successfully.');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

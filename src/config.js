@@ -16,27 +16,37 @@ export const ALLOWED_CONFIG_KEYS = new Set([
 const FORBIDDEN_KEY_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 const CONTROL_CHAR_REGEX = /[\x00-\x1f\x7f]/;
 const FINGERPRINT_HEX_REGEX = /^[0-9a-f]{8,64}$/i;
+const MAX_REPORTED_KEY_LEN = 64;
+
+function sanitizeErrorLabel(value) {
+  const cleaned = String(value ?? '')
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+  return cleaned.length > MAX_REPORTED_KEY_LEN ? cleaned.slice(0, MAX_REPORTED_KEY_LEN) + '...' : cleaned;
+}
 
 function assertSafeRelativePath(rawPath, fieldName, baseDir) {
+  const safeField = sanitizeErrorLabel(fieldName);
   if (typeof rawPath !== 'string' || rawPath.trim() === '') {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: path must be a non-empty string.`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: path must be a non-empty string.`);
   }
   const value = rawPath.trim();
   if (CONTROL_CHAR_REGEX.test(value)) {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: path contains control characters.`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: path contains control characters.`);
   }
   if (path.isAbsolute(value) || /^[a-zA-Z]:/.test(value) || value.startsWith('\\\\') || value.startsWith('//')) {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: absolute paths are not allowed ("${value}").`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: absolute paths are not allowed.`);
   }
   const segments = value.split(/[\\/]+/).filter(Boolean);
   if (segments.includes('..')) {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: path traversal ("..") is not allowed ("${value}").`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: path traversal ("..") is not allowed.`);
   }
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(resolvedBase, value);
   const rel = path.relative(resolvedBase, resolvedTarget);
   if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: path escapes project directory ("${value}").`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: path escapes project directory.`);
   }
 
   // Symlink containment check: verify existing target or nearest existing ancestor stays inside baseDir
@@ -52,7 +62,7 @@ function assertSafeRelativePath(rawPath, fieldName, baseDir) {
       const realProbe = fs.realpathSync(probe);
       const realRel = path.relative(realBase, realProbe);
       if (realRel.startsWith('..') || path.isAbsolute(realRel) || (probe === resolvedTarget && (!realRel || realRel === '.'))) {
-        throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: symlink escapes project directory ("${value}").`);
+        throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: symlink escapes project directory.`);
       }
       break;
     }
@@ -65,13 +75,14 @@ function assertSafeRelativePath(rawPath, fieldName, baseDir) {
 }
 
 function assertPathArray(arr, fieldName, baseDir) {
+  const safeField = sanitizeErrorLabel(fieldName);
   if (!Array.isArray(arr)) {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: expected an array of relative file paths.`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: expected an array of relative file paths.`);
   }
   if (arr.length > MAX_LIST_ITEMS) {
-    throw new Error(`Invalid "${fieldName}" in ${CONFIG_FILENAME}: too many entries (max ${MAX_LIST_ITEMS}).`);
+    throw new Error(`Invalid "${safeField}" in ${CONFIG_FILENAME}: too many entries (max ${MAX_LIST_ITEMS}).`);
   }
-  return arr.map((item) => assertSafeRelativePath(item, fieldName, baseDir));
+  return arr.map((item, idx) => assertSafeRelativePath(item, `${safeField}[${idx}]`, baseDir));
 }
 
 function assertFingerprintArray(arr) {
@@ -81,14 +92,14 @@ function assertFingerprintArray(arr) {
   if (arr.length > MAX_LIST_ITEMS) {
     throw new Error(`Invalid "expectFp" in ${CONFIG_FILENAME}: too many entries (max ${MAX_LIST_ITEMS}).`);
   }
-  return arr.map((item) => {
+  return arr.map((item, idx) => {
     if (typeof item !== 'string' || item.trim() === '') {
-      throw new Error(`Invalid "expectFp" in ${CONFIG_FILENAME}: each fingerprint must be a non-empty string.`);
+      throw new Error(`Invalid "expectFp[${idx}]" in ${CONFIG_FILENAME}: fingerprint must be a non-empty string.`);
     }
     const cleaned = item.trim();
     const hex = cleaned.toLowerCase().startsWith('sha256:') ? cleaned.slice(7) : cleaned;
     if (!FINGERPRINT_HEX_REGEX.test(hex)) {
-      throw new Error(`Invalid "expectFp" in ${CONFIG_FILENAME}: malformed fingerprint "${cleaned}".`);
+      throw new Error(`Invalid "expectFp[${idx}]" in ${CONFIG_FILENAME}: malformed fingerprint.`);
     }
     return cleaned;
   });
@@ -103,7 +114,7 @@ export function validateProjectConfig(raw, baseDir = process.cwd()) {
   for (const key of Object.keys(raw)) {
     if (FORBIDDEN_KEY_NAMES.has(key) || !ALLOWED_CONFIG_KEYS.has(key)) {
       throw new Error(
-        `Unknown or disallowed field "${key}" in ${CONFIG_FILENAME}. ` +
+        `Unknown or disallowed field "${sanitizeErrorLabel(key)}" in ${CONFIG_FILENAME}. ` +
         `Allowed fields: ${[...ALLOWED_CONFIG_KEYS].join(', ')}.`
       );
     }
@@ -164,8 +175,8 @@ export function loadProjectConfig(cwd = process.cwd()) {
   let parsed;
   try {
     parsed = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`Invalid JSON in ${CONFIG_FILENAME}: ${err.message}`);
+  } catch {
+    throw new Error(`Invalid JSON in ${CONFIG_FILENAME}.`);
   }
 
   // Guard against raw "__proto__" key which JSON.parse can define as own property

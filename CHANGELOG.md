@@ -2,6 +2,16 @@
 
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
+## [Unreleased]
+### Security
+- **Config Error Redaction (`src/config.js`):** Replaced raw `JSON.parse` error messages and echoed field values in `.pqseal.json` errors with fixed messages (and sanitized/length-bounded unknown field names) so malformed config files never leak file content prefixes in CLI or `doctor` output.
+
+### Added
+- **Read-Only Security Audit (`pq-seal doctor`, `src/doctor.js`):** Added an offline, non-recursive directory auditor (`pq-seal doctor [dir] [--json] [--strict]`) that checks private key JSON/permissions, `.pqseal.json` schema and repository-trust warnings, sealed file headers (`*.pqseal`/`*.env.pqseal`), plaintext `.env` and unprotected `.pqshare` files, `.pqsig` envelopes, Git pre-commit hook installation, Node.js `engines.node`, and passphrase environment variables?without decrypting, prompting for passphrases, following symlinks, or writing files. All output is sanitized against ANSI/OSC control sequences.
+
+### Safety
+- **Empty-Input Pipeline Guard (`--allow-empty`):** `seal-env` now refuses to write an output file when 0 variables are found (empty input or comments-only `.env`), and `encrypt -` refuses 0-byte `stdin` streams before creating any output file or writing to `stdout`. This prevents silent data loss when an upstream pipe producer (such as `age -d` or `sops decrypt`) fails without `pipefail`. Pass `--allow-empty` to explicitly permit empty sealing.
+
 ## [3.12.1] - 2026-12-12
 ### Security
 - **Broader Dangerous Environment Variable Blocklist (`src/run.js`):** Expanded `DANGEROUS_ENV_REGEX` to block `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `PATH`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`, `RUBYOPT`, `RUBYLIB`, `PERL5OPT`, `PERL5LIB`, `BASH_ENV`, `ENV`, `IFS`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `GIT_SSH_COMMAND`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `SSL_CERT_FILE` by default (explicit `--allow-dangerous-env` override preserved).
