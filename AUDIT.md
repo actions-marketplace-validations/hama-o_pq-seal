@@ -1,8 +1,8 @@
-# pq-seal v3.12.0 — Security Self-Audit, Findings & Architecture Review
+# pq-seal v3.13.0 — Security Self-Audit, Findings & Architecture Review
 
 > **Status:** Internal Security Self-Audit + Adversarial Review + Automated Static Analysis (Not an independent third-party cryptographic audit).
 > **Protocol:** `pq-seal-v3` (with backward-compatible read/decrypt/verify support for legacy `pq-seal-v2`).
-> **Scope:** `src/keys.js`, `src/stream.js`, `src/shamir.js`, `src/signatures.js`, `src/env.js`, `src/rotate.js`, `src/inspect.js`, `src/shares.js`, `src/cli.js`, `docs/index.html`, `docs/vendor/noble-bundle.js`, `action.yml`, `.github/workflows/ci.yml`, `src/shares.js`, `src/precommit.js`, `src/run.js`.
+> **Scope:** `src/keys.js`, `src/stream.js`, `src/shamir.js`, `src/signatures.js`, `src/env.js`, `src/rotate.js`, `src/inspect.js`, `src/shares.js`, `src/cli.js`, `src/precommit.js`, `src/run.js`, `src/config.js`, `src/doctor.js`, `docs/index.html`, `docs/vendor/noble-bundle.js`, `action.yml`, `.github/workflows/ci.yml`.
 
 ## 1. Cryptographic & Security Controls Verification
 
@@ -28,6 +28,9 @@
 | **In-Memory Execution (`pq-seal run`, `v3.12.0`)** | Unseals `.env.pqseal` directly in memory, injects variables into child process (`shell: false`), scrubs `PQ_SEAL_PASSPHRASE` from child env, forwards `SIGINT`/`SIGTERM`, and never writes plaintext `.env` to disk | Verified (`tests/v312-run-sharepass.test.js`) |
 | **Passphrase-Protected `.pqshare` (`v3.12.0`)** | Encrypts unwrapped share envelopes (`pq-seal-share-encrypted`) using `scrypt` (`N=32768, r=8, p=1`) + `AES-256-GCM` with AAD binding `format`, `headerSha256`, `custodianId`, and `threshold` (min 8-char passphrase) | Verified (`tests/v312-run-sharepass.test.js`) |
 | **Git Pre-Commit Guard (`v3.12.0`)** | `src/precommit.js` inspects staged git blobs (`git cat-file blob :path`) to block unsealed `.env`, tampered `.env.pqseal`, and unencrypted `.pqshare` files before commit | Verified (`tests/v312-run-sharepass.test.js`) |
+| **Read-Only Security Audit (`pq-seal doctor`, `v3.13.0`)** | `src/doctor.js` performs offline, non-recursive directory checks (key permissions, `.pqseal.json`, headers, plaintext `.env`/`.pqshare`, `.pqsig`, git hooks, env vars) without decrypting, following symlinks, or writing files, with ANSI sanitization | Verified (`tests/doctor.test.js`) |
+| **Config Error Redaction (`v3.13.0`)** | `src/config.js` replaces raw `JSON.parse` errors and echoed field values with fixed messages and sanitized unknown field names | Verified (`tests/doctor.test.js`) |
+| **Empty-Input Pipeline Guard (`v3.13.0`)** | `seal-env` and `encrypt -` refuse 0-variable / 0-byte inputs unless `--allow-empty` is passed, preventing silent data loss on failed upstream pipes | Verified |
 
 ## 2. Security Review Findings & Remediations History
 
@@ -81,3 +84,4 @@ External community-reported findings are tracked here alongside internal finding
 - Audit signature timestamp enforcement (`parseDurationMs`, `--max-age`, `--min-signed-at`, future clock-skew limit, and `v2` rejection) in `src/signatures.js`.
 - Audit `src/shares.js` passphrase-protected share encryption (`buildShareAtRestAAD`, `encryptShareEnvelope`, `decryptShareEnvelope`) and `src/run.js` child environment scrubbing (`PQ_SEAL_PASSPHRASE`).
 - Audit `src/precommit.js` staged-blob inspection and hook installation overwrite guard.
+- Audit `src/doctor.js` symlink/read-only boundaries, ANSI sanitization, and `src/config.js` error redaction.

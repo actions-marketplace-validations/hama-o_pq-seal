@@ -24,7 +24,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
    Optional Detached Hybrid Signature (ML-DSA-65 / FIPS 204 + Ed25519, signed timestamp)
 ```
 
-## Key Features (v3.12.0)
+## Key Features (v3.13.0)
 - **M-of-N Post-Quantum Threshold Sealing:** Split recovery authority across `N` custodians requiring any `M` to cooperate (`2 <= M <= N <= 255`), using branchless, table-free `GF(2^8)` Shamir arithmetic.
 - **Hardened Hybrid KEM (`pq-seal-v3`):** Combines `ML-KEM-768 + X25519` with X-Wing-style transcript hashing (`ephPub || recPub || pqCt || recPqPub`) and header-context AAD binding, with immutable `v3.7.0` fixtures verifying backward compatibility for legacy `pq-seal-v2` files.
 - **TOCTOU-Safe Hybrid Signatures (`ML-DSA-65 + Ed25519`):** Supports **Encrypt-then-Sign** and **Verify-then-Decrypt** with mandatory `signerId` matching, authenticated `signedAt` timestamps, and in-pass ciphertext `SHA-256` verification before atomic `fsync`/`rename`.
@@ -48,6 +48,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
 - [x] **v3.10.0:** Explicit `--force` overwrite guard, 8-char minimum keygen passphrase, fair 1 MB file-to-file benchmark, macOS FIFO/process-substitution fix, and cross-OS CI + clean `npm pack` smoke test.
 - [x] **v3.11.0:** Cross-device share transport (`unwrap-share`, `verify-share`, `combine`) for binary and `.env` files, plus signature timestamp verification (`--max-age`, `--min-signed-at`).
 - [x] **v3.12.0:** In-memory `pq-seal run`, passphrase-protected `.pqshare` envelopes, git `pre-commit` guard, and Web/CLI `.env` escaped-quote parity (`F-15`, PR #7).
+- [x] **v3.13.0:** Read-only `pq-seal doctor` security auditor, `--allow-empty` empty-input pipeline guard, and `.pqseal.json` config error redaction.
 
 ## Installation (npm)
 ```bash
@@ -75,7 +76,7 @@ npm run benchmark
 # 1. Generate a custodian keypair (ML-KEM-768 + X25519; prompts twice to confirm passphrase)
 pq-seal keygen alice
 
-# 2. Initialize project defaults (.pqseal.json ? never stores passphrases)
+# 2. Initialize project defaults (.pqseal.json — never stores passphrases)
 pq-seal init --env .env.pqseal -k alice.priv.json --pub-key alice.pub.json
 
 # 3. Seal your .env values (variable names stay Git-diffable)
@@ -208,7 +209,7 @@ pq-seal run .env.pqseal alice.priv.json,charlie.priv.json --passphrase-file alic
 # Or use repeatable flags (-k) and --only allowlist to inject only specific variables
 pq-seal run .env.pqseal -k alice.priv.json -k charlie.priv.json --only DATABASE_URL,API_KEY -- node app.js
 
-# Or initialize .pqseal.json once (paths/fingerprints/threshold only ? never passphrases) and run directly
+# Or initialize .pqseal.json once (paths/fingerprints/threshold only — never passphrases) and run directly
 pq-seal init --env .env.pqseal -k alice.priv.json --pub-key alice.pub.json --threshold 1
 pq-seal run -- node app.js
 
@@ -352,7 +353,7 @@ With only one share, `combine` refuses: `Threshold requires at least 2 of 3 shar
 | Community review | In progress: [PR #7](https://github.com/hama-o/pq-seal/pull/7) (web/CLI `.env` quote-parsing parity, fixed as `F-15`, credited in [CHANGELOG.md](CHANGELOG.md)); [Issue #5](https://github.com/hama-o/pq-seal/issues/5) open for further review |
 | Independent third-party cryptographic audit | **Not yet done.** Actively seeking reviewers |
 
-Community reviews and contributions are not a substitute for a formal audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets. Frozen review target: tag [`audit-v3.12.1`](https://github.com/hama-o/pq-seal/releases/tag/audit-v3.12.1) (branch `audit/3.12.x`). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Community reviews and contributions are not a substitute for a formal audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets. Current review target: tag [`v3.13.0`](https://github.com/hama-o/pq-seal/releases/tag/v3.13.0). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## GitHub Actions (CI/CD)
 Decrypt `.env.pqseal`, rotate keys, inspect metadata, or verify & decrypt build artifacts in one step:
