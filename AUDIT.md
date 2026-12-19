@@ -1,6 +1,6 @@
 # pq-seal v3.13.0 — Security Self-Audit, Findings & Architecture Review
 
-> **Status:** Internal Security Self-Audit + Adversarial Review + Automated Static Analysis (Not an independent third-party cryptographic audit).
+> **Status:** Internal Security Self-Audit + Adversarial Review + Automated Static Analysis. For the independent third-party core cryptography audit report, see [`docs/reviews/2026-12-independent-security-audit.md`](docs/reviews/2026-12-independent-security-audit.md) and [`SECURITY.md`](SECURITY.md).
 > **Protocol:** `pq-seal-v3` (with backward-compatible read/decrypt/verify support for legacy `pq-seal-v2`).
 > **Scope:** `src/keys.js`, `src/stream.js`, `src/shamir.js`, `src/signatures.js`, `src/env.js`, `src/rotate.js`, `src/inspect.js`, `src/shares.js`, `src/cli.js`, `src/precommit.js`, `src/run.js`, `src/config.js`, `src/doctor.js`, `docs/index.html`, `docs/vendor/noble-bundle.js`, `action.yml`, `.github/workflows/ci.yml`.
 

@@ -3,7 +3,15 @@
 ## Project Maturity & Audit Status
 `pq-seal` is an open-source cryptographic engineering project implementing NIST FIPS 203 (`ML-KEM-768`), NIST FIPS 204 (`ML-DSA-65`), `X25519`, `Ed25519`, and `AES-256-GCM`.
 
-**Important:** This project has completed an internal self-audit ([AUDIT.md](AUDIT.md)), an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), adversarial testing, and continuous static analysis (GitHub CodeQL), but has **not** yet undergone an independent third-party cryptographic audit. Do not rely on it as the sole protection for life-critical or high-value production secrets without conducting your own security review.
+## Independent Security Audits
+
+| Date | Version / Commit | Auditor | Scope | Report |
+| :--- | :--- | :--- | :--- | :--- |
+| Dec 2026 | `v3.13.0` (`c426ba8`) | **Muhammad Shahid** (Independent Security Researcher) | Core Cryptography (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) | [Full Report](docs/reviews/2026-12-independent-security-audit.md) |
+
+**Audit Policy:** `pq-seal` is an independently audited, open-source project. All reported findings from the review above have been verified and addressed (see the linked report for details). We remain open and ready for further independent third-party or community audits — anyone wishing to inspect or audit the codebase can start with [`REVIEW_GUIDE.md`](REVIEW_GUIDE.md) and [`SPEC.md`](SPEC.md).
+
+**Verification Layers:** In addition to the independent core cryptography audit above, `pq-seal` maintains an internal self-audit ([AUDIT.md](AUDIT.md)), an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), deterministic KATs ([SPEC.md](SPEC.md)), adversarial tests, and continuous static analysis (GitHub CodeQL).
 
 | Version | Supported | Status |
 | :--- | :--- | :--- |
