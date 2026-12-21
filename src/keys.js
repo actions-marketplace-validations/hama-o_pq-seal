@@ -72,7 +72,17 @@ export function validateScryptParams(kdf) {
   if (!Number.isInteger(p) || p < 1 || p > 4) {
     throw new Error(`Out-of-bounds scrypt p parameter: ${p} (allowed [1..4]).`);
   }
-  const maxmem = Math.min(256 * 1024 * 1024, 256 * N * r);
+  if (Math.log2(N) >= 16 * r) {
+    throw new Error(`Invalid scrypt parameters (N=${N}, r=${r}): violates RFC 7914 requirement N < 2^(16*r).`);
+  }
+  const MAX_SCRYPT_MEM = 256 * 1024 * 1024;
+  const requiredMem = 128 * r * (N + p + 2);
+  if (requiredMem > MAX_SCRYPT_MEM) {
+    throw new Error(
+      `scrypt parameters (N=${N}, r=${r}, p=${p}) exceed maximum memory cap (${MAX_SCRYPT_MEM} bytes).`
+    );
+  }
+  const maxmem = Math.min(MAX_SCRYPT_MEM, 256 * N * r);
   return { N, r, p, maxmem };
 }
 
@@ -180,6 +190,41 @@ export function unlockPrivateKey(encryptedPrivateKey, passphrase) {
   }
 }
 
+function normalizeAadContext(aadContext) {
+  if (aadContext === undefined) return null;
+  if (Buffer.isBuffer(aadContext)) {
+    if (aadContext.length !== 32) {
+      throw new Error(`Invalid aadContext length: expected 32 bytes, got ${aadContext.length}.`);
+    }
+    return aadContext;
+  }
+  if (aadContext instanceof Uint8Array) {
+    if (aadContext.byteLength !== 32) {
+      throw new Error(`Invalid aadContext length: expected 32 bytes, got ${aadContext.byteLength}.`);
+    }
+    return Buffer.from(aadContext.buffer, aadContext.byteOffset, aadContext.byteLength);
+  }
+  throw new Error('Invalid aadContext: expected a 32-byte Buffer or Uint8Array.');
+}
+
+function assertCanonicalX25519Spki(spkiBytes, fieldName = 'x25519') {
+  if ((spkiBytes[X25519_SPKI_LEN - 1] & 0x80) !== 0) {
+    throw new Error(`Non-canonical X25519 public key in "${fieldName}": top bit (bit 255) must be 0.`);
+  }
+  if (spkiBytes[43] === 0x7f && spkiBytes[12] >= 0xed) {
+    let allFf = true;
+    for (let i = 13; i <= 42; i++) {
+      if (spkiBytes[i] !== 0xff) {
+        allFf = false;
+        break;
+      }
+    }
+    if (allFf) {
+      throw new Error(`Non-canonical X25519 public key in "${fieldName}": u-coordinate >= 2^255 - 19.`);
+    }
+  }
+}
+
 export function wrapSecret(secretBuffer, recipientPublicKey, options = {}) {
   validateHybridPublicKey(recipientPublicKey);
   const recipientId = recipientPublicKey.id || 'default';
@@ -187,57 +232,68 @@ export function wrapSecret(secretBuffer, recipientPublicKey, options = {}) {
   if (!SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
     throw new Error(`Unsupported wrap protocol version: ${version}`);
   }
+  const aadContextBuf = version === PROTOCOL_VERSION ? normalizeAadContext(options.aadContext) : null;
 
   const ephemeralX25519 = crypto.generateKeyPairSync('x25519');
   const ephXBytes = ephemeralX25519.publicKey.export({ type: 'spki', format: 'der' });
   const recXBytes = assertBase64ByteLength(recipientPublicKey.x25519, X25519_SPKI_LEN, 'x25519');
+  assertCanonicalX25519Spki(recXBytes, 'publicKey.x25519');
   const recipientX25519Pub = crypto.createPublicKey({
     key: recXBytes,
     format: 'der',
     type: 'spki',
   });
-  const classicalSecret = crypto.diffieHellman({
-    privateKey: ephemeralX25519.privateKey,
-    publicKey: recipientX25519Pub,
-  });
+  if (!recipientX25519Pub.export({ type: 'spki', format: 'der' }).equals(recXBytes)) {
+    throw new Error('Non-canonical X25519 SPKI encoding in "publicKey.x25519".');
+  }
 
-  const pqPubBuf = assertBase64ByteLength(recipientPublicKey.ml_kem768, ML_KEM_768_PUB_LEN, 'ml_kem768');
-  const { cipherText: pqCipherText, sharedSecret: pqSecret } = ml_kem768.encapsulate(new Uint8Array(pqPubBuf));
-  const pqCtBuf = Buffer.from(pqCipherText);
+  let classicalSecret;
+  let pqSecret;
+  let ikm;
+  let wrappingKey;
+  try {
+    classicalSecret = crypto.diffieHellman({
+      privateKey: ephemeralX25519.privateKey,
+      publicKey: recipientX25519Pub,
+    });
 
-  const info =
-    version === PROTOCOL_VERSION
-      ? buildV3WrapInfo(ephXBytes, recXBytes, pqCtBuf, pqPubBuf, recipientId)
-      : Buffer.concat([WRAP_INFO_V2_PREFIX, Buffer.from(recipientId, 'utf8')]);
+    const pqPubBuf = assertBase64ByteLength(recipientPublicKey.ml_kem768, ML_KEM_768_PUB_LEN, 'ml_kem768');
+    const encap = ml_kem768.encapsulate(new Uint8Array(pqPubBuf));
+    pqSecret = encap.sharedSecret;
+    const pqCtBuf = Buffer.from(encap.cipherText);
 
-  const aad =
-    version === PROTOCOL_VERSION && Buffer.isBuffer(options.aadContext)
-      ? Buffer.concat([info, options.aadContext])
-      : info;
+    const info =
+      version === PROTOCOL_VERSION
+        ? buildV3WrapInfo(ephXBytes, recXBytes, pqCtBuf, pqPubBuf, recipientId)
+        : Buffer.concat([WRAP_INFO_V2_PREFIX, Buffer.from(recipientId, 'utf8')]);
 
-  const salt = crypto.randomBytes(SALT_LEN);
-  const ikm = Buffer.concat([classicalSecret, Buffer.from(pqSecret)]);
-  const wrappingKey = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, 32));
+    const aad = aadContextBuf ? Buffer.concat([info, aadContextBuf]) : info;
 
-  const iv = crypto.randomBytes(IV_LEN);
-  const cipher = crypto.createCipheriv('aes-256-gcm', wrappingKey, iv);
-  cipher.setAAD(aad);
-  const wrapped = Buffer.concat([cipher.update(secretBuffer), cipher.final()]);
-  const authTag = cipher.getAuthTag();
+    const salt = crypto.randomBytes(SALT_LEN);
+    ikm = Buffer.concat([classicalSecret, Buffer.from(pqSecret)]);
+    wrappingKey = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, 32));
 
-  classicalSecret.fill(0);
-  ikm.fill(0);
-  wrappingKey.fill(0);
+    const iv = crypto.randomBytes(IV_LEN);
+    const cipher = crypto.createCipheriv('aes-256-gcm', wrappingKey, iv);
+    cipher.setAAD(aad);
+    const wrapped = Buffer.concat([cipher.update(secretBuffer), cipher.final()]);
+    const authTag = cipher.getAuthTag();
 
-  return {
-    id: recipientId,
-    ephemeralX25519Pub: ephXBytes.toString('base64'),
-    pqCipherText: pqCtBuf.toString('base64'),
-    salt: salt.toString('base64'),
-    iv: iv.toString('base64'),
-    authTag: authTag.toString('base64'),
-    wrappedSecret: wrapped.toString('base64'),
-  };
+    return {
+      id: recipientId,
+      ephemeralX25519Pub: ephXBytes.toString('base64'),
+      pqCipherText: pqCtBuf.toString('base64'),
+      salt: salt.toString('base64'),
+      iv: iv.toString('base64'),
+      authTag: authTag.toString('base64'),
+      wrappedSecret: wrapped.toString('base64'),
+    };
+  } finally {
+    if (classicalSecret) classicalSecret.fill(0);
+    if (pqSecret) pqSecret.fill(0);
+    if (ikm) ikm.fill(0);
+    if (wrappingKey) wrappingKey.fill(0);
+  }
 }
 
 export function unwrapSecret(recipientEntry, unlockedPrivateKey, options = {}) {
@@ -249,6 +305,7 @@ export function unwrapSecret(recipientEntry, unlockedPrivateKey, options = {}) {
   if (!SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
     throw new Error(`Unsupported unwrap protocol version: ${version}`);
   }
+  const aadContextBuf = version === PROTOCOL_VERSION ? normalizeAadContext(options.aadContext) : null;
 
   const privXBytes = assertBase64ByteLength(unlockedPrivateKey.x25519, X25519_PKCS8_LEN, 'unlocked.x25519');
   const ephXBytes = assertBase64ByteLength(recipientEntry.ephemeralX25519Pub, X25519_SPKI_LEN, 'ephemeralX25519Pub');
@@ -264,31 +321,33 @@ export function unwrapSecret(recipientEntry, unlockedPrivateKey, options = {}) {
 
   const recipientX25519Priv = crypto.createPrivateKey({ key: privXBytes, format: 'der', type: 'pkcs8' });
   const ephemeralX25519Pub = crypto.createPublicKey({ key: ephXBytes, format: 'der', type: 'spki' });
-  const classicalSecret = crypto.diffieHellman({
-    privateKey: recipientX25519Priv,
-    publicKey: ephemeralX25519Pub,
-  });
 
-  const pqSecret = ml_kem768.decapsulate(new Uint8Array(pqCtBytes), new Uint8Array(pqPrivBytes));
-
-  let info;
-  if (version === PROTOCOL_VERSION) {
-    const recXBytes = crypto.createPublicKey(recipientX25519Priv).export({ type: 'spki', format: 'der' });
-    const pqPubBytes = deriveMlKem768PublicKey(pqPrivBytes);
-    info = buildV3WrapInfo(ephXBytes, recXBytes, pqCtBytes, pqPubBytes, recipientId);
-  } else {
-    info = Buffer.concat([WRAP_INFO_V2_PREFIX, Buffer.from(recipientId, 'utf8')]);
-  }
-
-  const aad =
-    version === PROTOCOL_VERSION && Buffer.isBuffer(options.aadContext)
-      ? Buffer.concat([info, options.aadContext])
-      : info;
-
-  const ikm = Buffer.concat([classicalSecret, Buffer.from(pqSecret)]);
-  const wrappingKey = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, 32));
-
+  let classicalSecret;
+  let pqSecret;
+  let ikm;
+  let wrappingKey;
   try {
+    classicalSecret = crypto.diffieHellman({
+      privateKey: recipientX25519Priv,
+      publicKey: ephemeralX25519Pub,
+    });
+
+    pqSecret = ml_kem768.decapsulate(new Uint8Array(pqCtBytes), new Uint8Array(pqPrivBytes));
+
+    let info;
+    if (version === PROTOCOL_VERSION) {
+      const recXBytes = crypto.createPublicKey(recipientX25519Priv).export({ type: 'spki', format: 'der' });
+      const pqPubBytes = deriveMlKem768PublicKey(pqPrivBytes);
+      info = buildV3WrapInfo(ephXBytes, recXBytes, pqCtBytes, pqPubBytes, recipientId);
+    } else {
+      info = Buffer.concat([WRAP_INFO_V2_PREFIX, Buffer.from(recipientId, 'utf8')]);
+    }
+
+    const aad = aadContextBuf ? Buffer.concat([info, aadContextBuf]) : info;
+
+    ikm = Buffer.concat([classicalSecret, Buffer.from(pqSecret)]);
+    wrappingKey = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, 32));
+
     const decipher = crypto.createDecipheriv('aes-256-gcm', wrappingKey, iv);
     decipher.setAAD(aad);
     decipher.setAuthTag(authTag);
@@ -298,9 +357,10 @@ export function unwrapSecret(recipientEntry, unlockedPrivateKey, options = {}) {
       decipher.final(),
     ]);
   } finally {
-    classicalSecret.fill(0);
-    ikm.fill(0);
-    wrappingKey.fill(0);
+    if (classicalSecret) classicalSecret.fill(0);
+    if (pqSecret) pqSecret.fill(0);
+    if (ikm) ikm.fill(0);
+    if (wrappingKey) wrappingKey.fill(0);
   }
 }
 export function computePublicKeyFingerprint(pubKey) {

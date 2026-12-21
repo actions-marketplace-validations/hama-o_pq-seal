@@ -1,6 +1,6 @@
 # pq-seal v3 Cryptographic Protocol Specification
 
-- **Status:** Stable (Reference Implementation: v3.13.0)
+- **Status:** Stable (Reference Implementation: v3.14.0)
 - **Protocol Identifier:** `pq-seal-v3` (with backward-compatible read/decrypt/verify/rotate support for legacy `pq-seal-v2`)
 - **Primary Goals:** Post-Quantum Hybrid Encryption, Streaming Large-File Support, Passphrase-Protected Keys, M-of-N Threshold Secret Sharing, and Fail-Closed `.env` Value Sealing.
 
@@ -141,7 +141,7 @@ Implementations MUST reject archives or key files that violate these bounds befo
 - `HdrLen`: `1 <= HdrLen <= 1,048,576` bytes (1 MiB).
 - `chunkSize`: integer in `[1,024 .. 16,777,216]` bytes (1 KiB to 16 MiB).
 - `noncePrefix`: exact 7 bytes (`96-bit GCM nonce = 7B prefix || 4B index || 1B isFinal`).
-- `scrypt` KDF: `N` must be a power of 2 in `[16,384 .. 131,072]`, `r` in `[1 .. 16]`, `p` in `[1 .. 4]`.
+- `scrypt` KDF: `N` must be a power of 2 in `[16,384 .. 131,072]`, `r` in `[1 .. 16]`, `p` in `[1 .. 4]`, satisfying RFC 7914 (`N < 2^(16*r)`) and runtime memory bound `128 * r * (N + p + 2) <= 256 MiB`.
 
 ---
 
@@ -218,7 +218,7 @@ AAD = "<version>:signing-key:scrypt-aes256gcm"
 - **Compromised Endpoint:** Keyloggers, malware, or memory-dumping attacks on the machine performing encryption or M-of-N reconstruction.
 - **Metadata Hiding:** File size (approximate), chunk count, recipient count, recipient `id` labels, and `.env` variable names/comments are visible.
 - **Side-Channel Resistance in JS:** JavaScript/V8 runtimes do not provide strict constant-time execution guarantees at the hardware level.
-- **Independent Audit Status:** This specification and its reference implementation have not yet undergone a formal third-party cryptographic audit.
+- **Independent Audit Scope:** The core cryptographic implementation (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) at `v3.13.0` (`c426ba8`) has undergone an independent manual whitebox audit (see [`SECURITY.md`](SECURITY.md)); full-protocol formal verification remains open for future reviews.
 
 ## Known-Answer Test Vectors (KATs — `pq-seal-v3`)
 

@@ -13,6 +13,7 @@ import {
   decryptFileStream,
   generateSigningKeypair,
   unlockSigningKey,
+  hashFileStream,
   signFileStream,
   verifyFileStream,
   sealEnvContent,
@@ -112,8 +113,8 @@ Usage:
   pq-seal verify <file> <sig.pqsig> <signPubKey> [--expect-fp <sha256>] [--max-age <dur>] [--min-signed-at <ISO>]
   pq-seal inspect <file> [--json]
   pq-seal fingerprint <pubKey1[,pubKey2,...]> [--json]
-  pq-seal unwrap-share <file.pqseal|env.pqseal> <privKey> <out.pqshare> [--passphrase-file <file>] [--protect | --share-passphrase-file <file>] [--force]
-  pq-seal verify-share <file.pqseal|env.pqseal> <privKey> [--passphrase-file <file>]
+  pq-seal unwrap-share <file.pqseal|env.pqseal> <privKey> <out.pqshare> [--passphrase-file <file>] [--expect-sha256 <sha256>] [--protect | --share-passphrase-file <file>] [--force]
+  pq-seal verify-share <file.pqseal|env.pqseal> <privKey> [--passphrase-file <file>] [--expect-sha256 <sha256>]
   pq-seal combine <file.pqseal|env.pqseal> <share1,share2[,...]> <out> [--share-passphrase-file <f1[,f2,...]>] [--force]
   pq-seal run <in.env.pqseal> <privKey1[,privKey2,...]> [--passphrase-file <f1[,f2,...]>] [--verify <signPub> [--sig <file.pqsig>]] [--only <K1,K2>] [--no-override] [--allow-dangerous-env] -- <cmd> [args...]
   pq-seal pre-commit [file1 file2...] [--install [--force]]
@@ -1275,32 +1276,38 @@ const vRes = await verifyFileStream(inputFile, sigEnvelope, signPub, timeOpts);
    requireArgs(
      'unwrap-share',
      [['<input>', inputFile], ['<privKey>', privKeyPath], ['<out.pqshare>', outSharePath]],
-     'pq-seal unwrap-share <input> <privKey> <out.pqshare> [--passphrase-file <file>] [--protect] [--force]'
+     'pq-seal unwrap-share <input> <privKey> <out.pqshare> [--passphrase-file <file>] [--expect-sha256 <sha256>] [--protect] [--force]'
    );
    assertInputFileExists(inputFile);
    assertOutputPathAvailable(outSharePath, flags.force);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
    const sharePassphrase = await resolveShareProtectPassphrase(flags, unlocked.id);
-   const shareEnv = await unwrapShareFromFile(inputFile, unlocked, { sharePassphrase });
+   const shareEnv = await unwrapShareFromFile(inputFile, unlocked, {
+     sharePassphrase,
+     expectedSha256: flags['expect-sha256'],
+   });
+   const archiveSha256 = (await hashFileStream(inputFile)).toString('hex');
    await writeAtomicTextFile(outSharePath, `${JSON.stringify(shareEnv, null, 2)}\n`, 0o600);
    console.log(
-  `[+] Unwrapped share for custodian "${sanitizeTerminalText(shareEnv.custodianId)}" ` +
-  `(${shareEnv.threshold.m}-of-${shareEnv.threshold.n}, ${shareEnv.format}` +
-  `${sharePassphrase ? ', passphrase-protected' : ''}) -> ${outSharePath}`
-);
+     `[+] Unwrapped share for custodian "${sanitizeTerminalText(shareEnv.custodianId)}" ` +
+     `(${shareEnv.threshold.m}-of-${shareEnv.threshold.n}, ${shareEnv.format}` +
+     `${sharePassphrase ? ', passphrase-protected' : ''}, archive SHA-256: ${archiveSha256}) -> ${outSharePath}`
+   );
  } else if (command === 'verify-share') {
    const [inputFile, privKeyPath] = positional;
    requireArgs(
      'verify-share',
      [['<input>', inputFile], ['<privKey>', privKeyPath]],
-     'pq-seal verify-share <input> <privKey> [--passphrase-file <file>]'
+     'pq-seal verify-share <input> <privKey> [--passphrase-file <file>] [--expect-sha256 <sha256>]'
    );
    assertInputFileExists(inputFile);
    const [unlocked] = await unlockCustodianKeys(privKeyPath, flags);
-   const res = await verifyShareForFile(inputFile, unlocked);
+   const res = await verifyShareForFile(inputFile, unlocked, {
+     expectedSha256: flags['expect-sha256'],
+   });
    console.log(
      `[+] READY: Custodian "${sanitizeTerminalText(res.custodianId)}" can unwrap share for ${inputFile} ` +
-     `(${res.threshold.m}-of-${res.threshold.n}, ${res.format})`
+     `(${res.threshold.m}-of-${res.threshold.n}, ${res.format}, archive SHA-256: ${res.fileSha256})`
    );
  } else if (command === 'combine') {
    let inputFile, sharesArg, outputFile;

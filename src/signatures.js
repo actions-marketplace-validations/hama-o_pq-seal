@@ -265,11 +265,11 @@ export function verifyDigestSignature(actualDigest, sigEnvelope, signerPubKey, o
     return { valid: false, reason: `Invalid signedAt timestamp "${sigEnvelope.signedAt}".` };
   }
   const nowMs = options.nowMs !== undefined ? options.nowMs : Date.now();
+  const ageMs = nowMs - signedMs;
+  if (ageMs < -60_000) {
+    return { valid: false, reason: `Signature timestamp "${sigEnvelope.signedAt}" is in the future.` };
+  }
   if (options.maxAgeMs !== undefined) {
-    const ageMs = nowMs - signedMs;
-    if (ageMs < -60_000) {
-      return { valid: false, reason: `Signature timestamp "${sigEnvelope.signedAt}" is in the future.` };
-    }
     if (ageMs > options.maxAgeMs) {
       return { valid: false, reason: `Signature expired (signed at ${sigEnvelope.signedAt}, exceeds --max-age).` };
     }

@@ -55,3 +55,5 @@ When custodians unwrap Shamir shares on separate machines and transport them to 
    The machine running `combine` reconstructs the DEK and plaintext in memory. Separation of duties protects **long-term custodian private keys** (which never leave each custodian's device), not the single-file plaintext on a compromised combiner host.
 4. **Signature Timestamp Policy (`--max-age` / `--min-signed-at`):**
    Timestamp enforcement relies on the local clock of the verifying machine and is strictly rejected on legacy `pq-seal-v2` signatures where `signedAt` is not cryptographically bound.
+5. **Mixed-Archive / Archive Substitution During Share Release (`PQS-008`):**
+   An attacker presenting a crafted file (e.g., header from Archive A paired with ciphertext body from Archive B) could trick custodians into releasing shares that decrypt Archive A. **Mitigation:** Custodians should verify the full archive SHA-256 digest out-of-band and enforce it via `--expect-sha256 <sha256>` on `unwrap-share` and `verify-share`.

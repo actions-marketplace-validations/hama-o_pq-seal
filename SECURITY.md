@@ -3,15 +3,23 @@
 ## Project Maturity & Audit Status
 `pq-seal` is an open-source cryptographic engineering project implementing NIST FIPS 203 (`ML-KEM-768`), NIST FIPS 204 (`ML-DSA-65`), `X25519`, `Ed25519`, and `AES-256-GCM`.
 
-**Important:** This project has completed an internal self-audit ([AUDIT.md](AUDIT.md)), an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), adversarial testing, and continuous static analysis (GitHub CodeQL), but has **not** yet undergone an independent third-party cryptographic audit. Do not rely on it as the sole protection for life-critical or high-value production secrets without conducting your own security review.
+## Independent Security Audits
+
+| Date | Version / Commit | Auditor | Scope | Report |
+| :--- | :--- | :--- | :--- | :--- |
+| Dec 2026 | `v3.13.0` (`c426ba8`) | [**Muhammad Shahid**](https://www.upwork.com/freelancers/~01a5472861c36d18a8) (Independent Security Researcher) | Core Cryptography (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) | [Full Report](docs/reviews/2026-12-independent-security-audit.md) |
+
+**Audit Policy:** `pq-seal` is an independently audited, open-source project. All reported findings from the review above have been verified and addressed (see the linked report for details). We remain open and ready for further independent third-party or community audits — anyone wishing to inspect or audit the codebase can start with [`REVIEW_GUIDE.md`](REVIEW_GUIDE.md) and [`SPEC.md`](SPEC.md).
+
+**Verification Layers:** In addition to the independent core cryptography audit above, `pq-seal` maintains an internal self-audit ([AUDIT.md](AUDIT.md)), an explicit threat model ([THREAT_MODEL.md](THREAT_MODEL.md)), deterministic KATs ([SPEC.md](SPEC.md)), adversarial tests, and continuous static analysis (GitHub CodeQL).
 
 | Version | Supported | Status |
 | :--- | :--- | :--- |
-| `v3.13.x` | Yes | Current release line (`pq-seal doctor`, `--allow-empty` guard, config error redaction, `pq-seal run`, protected `.pqshare`, `pre-commit` guard) |
-| `v3.10.x – v3.12.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.13.x` recommended) |
+| `v3.14.x` | Yes | Current release line (independent core cryptography audit remediations `PQS-001`..`PQS-008`, `--expect-sha256` on share release, `pq-seal doctor`, `pq-seal run`, protected `.pqshare`) |
+| `v3.10.x – v3.13.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.14.x` recommended) |
 | `< v3.10.0` | No | End of life |
 
-> **Backward Compatibility:** `v3.13.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
+> **Backward Compatibility:** `v3.14.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
 
 ## Operational Security Warnings
 
@@ -34,7 +42,7 @@ POSIX file modes (`0o600`) applied to private keys and decrypted files are enfor
 
 ### Unwrapped Share Files (`.pqshare`)
 Files produced by `pq-seal unwrap-share` contain raw Shamir share material (Base64-encoded without a passphrase) for a single target file. Always transmit `.pqshare` files over end-to-end encrypted channels, keep `0600` permissions, and securely delete them immediately after running `pq-seal combine`.
-Prefer passphrase-protected shares (`pq-seal unwrap-share ... --protect` or `--share-passphrase-file`) whenever `.pqshare` files cross devices or untrusted storage.
+Prefer passphrase-protected shares (`pq-seal unwrap-share ... --protect` or `--share-passphrase-file`) whenever `.pqshare` files cross devices or untrusted storage. Before releasing a share, authenticate the full target archive with `--expect-sha256 <sha256>` (obtained over a trusted channel) to prevent mixed-archive share release (`PQS-008`).
 
 ### Signature Timestamp Policies (`--max-age` / `--min-signed-at`)
 Timestamp freshness checks rely on the verifying machine's local clock (allowing up to 60 seconds of future skew) and intentionally reject legacy `pq-seal-v2` signatures because `signedAt` was not authenticated in `v2`.
