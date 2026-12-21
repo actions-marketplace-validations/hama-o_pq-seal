@@ -74,7 +74,7 @@
     "@noble/post-quantum": "^0.7.1"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
     "typescript": "^5.9.3"
   }
