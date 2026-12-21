@@ -7,6 +7,8 @@ import {
   unwrapSecret,
   assertBase64ByteLength,
   validateScryptParams,
+  normalizeFingerprintHex,
+  matchesFingerprint,
 } from './keys.js';
 import { combineShares } from './shamir.js';
 import {
@@ -36,17 +38,60 @@ function buildShareAtRestAAD(meta) {
   );
 }
 
+function validateShareEnvelopeMeta(meta, { requireProtocolVersion = false } = {}) {
+  if (requireProtocolVersion && meta.version !== PROTOCOL_VERSION) {
+    throw new Error(`Unsupported or missing share envelope version: "${meta.version}".`);
+  }
+  if (typeof meta.format !== 'string' || meta.format.length === 0) {
+    throw new Error('Share envelope is missing a valid format.');
+  }
+  if (typeof meta.headerSha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(meta.headerSha256)) {
+    throw new Error('Share envelope is missing a valid headerSha256.');
+  }
+  if (typeof meta.custodianId !== 'string' || meta.custodianId.length === 0) {
+    throw new Error('Share envelope is missing a valid custodianId.');
+  }
+  const m = meta.threshold?.m;
+  const n = meta.threshold?.n;
+  if (!Number.isInteger(m) || !Number.isInteger(n) || m < 1 || n < 1 || m > n || n > 255) {
+    throw new Error('Share envelope has an invalid or missing threshold.');
+  }
+}
+
+function assertExpectedArchiveSha256(actualHex, expectedSha256, inputPath) {
+  let expectedHex;
+  try {
+    expectedHex = normalizeFingerprintHex(expectedSha256);
+  } catch {
+    throw new Error(
+      `Invalid --expect-sha256 value "${expectedSha256}": expected a 64-character SHA-256 hex digest (optionally prefixed with "sha256:").`
+    );
+  }
+  if (!matchesFingerprint(actualHex, expectedHex)) {
+    throw new Error(
+      `Archive SHA-256 mismatch for "${inputPath}": got sha256:${actualHex}, expected sha256:${expectedHex}. Refusing to release share.`
+    );
+  }
+}
+
+async function hashFileHandle(handle) {
+  const hash = crypto.createHash('sha256');
+  const buf = Buffer.allocUnsafe(65536);
+  let pos = 0;
+  while (true) {
+    const { bytesRead } = await handle.read(buf, 0, buf.length, pos);
+    if (bytesRead === 0) break;
+    hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
+    pos += bytesRead;
+  }
+  return hash.digest('hex');
+}
+
 export function encryptShareEnvelope(shareEnvelope, passphrase) {
   if (!shareEnvelope || shareEnvelope.type !== 'pq-seal-share') {
     throw new Error('Expected an unencrypted pq-seal-share envelope.');
   }
-  if (
-    !shareEnvelope.threshold ||
-    !Number.isInteger(shareEnvelope.threshold.m) ||
-    !Number.isInteger(shareEnvelope.threshold.n)
-  ) {
-    throw new Error('Share envelope is missing threshold.');
-  }
+  validateShareEnvelopeMeta(shareEnvelope);
   if (typeof passphrase !== 'string' || passphrase.length < MIN_SHARE_PASSPHRASE_LENGTH) {
     throw new Error(`Share passphrase must be at least ${MIN_SHARE_PASSPHRASE_LENGTH} characters long.`);
   }
@@ -84,6 +129,7 @@ export function decryptShareEnvelope(encShareEnvelope, passphrase) {
   if (!encShareEnvelope || encShareEnvelope.type !== 'pq-seal-share-encrypted') {
     throw new Error('Expected an encrypted pq-seal-share-encrypted envelope.');
   }
+  validateShareEnvelopeMeta(encShareEnvelope, { requireProtocolVersion: true });
   if (typeof passphrase !== 'string' || passphrase.length === 0) {
     throw new Error(`Passphrase is required to unlock share for "${encShareEnvelope.custodianId || 'unknown'}".`);
   }
@@ -103,7 +149,7 @@ export function decryptShareEnvelope(encShareEnvelope, passphrase) {
     decipher.setAAD(buildShareAtRestAAD(encShareEnvelope));
     decipher.setAuthTag(authTag);
     plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    const expectedLen = encShareEnvelope.threshold?.n === 1 ? 32 : 33;
+    const expectedLen = encShareEnvelope.threshold.n === 1 ? 32 : 33;
     if (plaintext.length !== expectedLen) {
       throw new Error(`Invalid decrypted share length (${plaintext.length}, expected ${expectedLen}).`);
     }
@@ -124,6 +170,7 @@ export function decryptShareEnvelope(encShareEnvelope, passphrase) {
     kek.fill(0);
   }
 }
+
 async function readExact(handle, length, position) {
   const buf = Buffer.allocUnsafe(length);
   let totalRead = 0;
@@ -135,7 +182,7 @@ async function readExact(handle, length, position) {
   return totalRead === length ? buf : buf.subarray(0, totalRead);
 }
 
-async function parseSealedFileMeta(filePath) {
+async function parseSealedFileMeta(filePath, { computeFileSha256 = false } = {}) {
   const handle = await fs.open(filePath, 'r');
   try {
     const stat = await handle.stat();
@@ -175,10 +222,12 @@ async function parseSealedFileMeta(filePath) {
           }
         : { protocolVersion };
 
+      const fileSha256 = computeFileSha256 ? await hashFileHandle(handle) : undefined;
       return {
         kind: 'binary',
         format: binVersion === FORMAT_VERSION ? 'pqsl-v3' : 'pqsl-v2',
         headerSha256: headerHash.toString('hex'),
+        fileSha256,
         headerObj,
         m,
         n,
@@ -189,7 +238,11 @@ async function parseSealedFileMeta(filePath) {
     if (stat.size > MAX_ENV_FILE_SIZE) {
       throw new Error(`Input file "${filePath}" is not a valid .pqseal file (and exceeds .env size limit).`);
     }
-    const content = await fs.readFile(filePath, 'utf8');
+    const rawEnvBuf = await readExact(handle, stat.size, 0);
+    const fileSha256 = computeFileSha256
+      ? crypto.createHash('sha256').update(rawEnvBuf).digest('hex')
+      : undefined;
+    const content = rawEnvBuf.toString('utf8');
     const lines = content.split(/\r?\n/);
     const detected = detectEnvHeaderLine(lines);
     if (!detected) throw new Error('Input file is neither a valid .pqseal nor a .env.pqseal file.');
@@ -220,6 +273,7 @@ async function parseSealedFileMeta(filePath) {
       kind: 'env',
       format: detected.format,
       headerSha256: headerHash.toString('hex'),
+      fileSha256,
       headerObj,
       m,
       n,
@@ -232,7 +286,10 @@ async function parseSealedFileMeta(filePath) {
 
 export async function unwrapShareFromFile(inputPath, unlockedKey, options = {}) {
   if (!unlockedKey || !unlockedKey.id) throw new Error('Unlocked private key is required.');
-  const meta = await parseSealedFileMeta(inputPath);
+  const meta = await parseSealedFileMeta(inputPath, { computeFileSha256: options.expectedSha256 !== undefined });
+  if (options.expectedSha256 !== undefined) {
+    assertExpectedArchiveSha256(meta.fileSha256, options.expectedSha256, inputPath);
+  }
   const rec = meta.headerObj.recipients.find((r) => r.id === unlockedKey.id);
   if (!rec) {
     throw new Error(`Custodian "${unlockedKey.id}" is not an authorized recipient of "${inputPath}".`);
@@ -249,31 +306,49 @@ export async function unwrapShareFromFile(inputPath, unlockedKey, options = {}) 
   secret.fill(0);
 
   const envelope = {
-  version: PROTOCOL_VERSION,
-  type: 'pq-seal-share',
-  format: meta.format,
-  headerSha256: meta.headerSha256,
-  custodianId: unlockedKey.id,
-  threshold: { m: meta.m, n: meta.n },
-  share: shareB64,
-};
-return options.sharePassphrase !== undefined
-  ? encryptShareEnvelope(envelope, options.sharePassphrase)
-  : envelope;
+    version: PROTOCOL_VERSION,
+    type: 'pq-seal-share',
+    format: meta.format,
+    headerSha256: meta.headerSha256,
+    custodianId: unlockedKey.id,
+    threshold: { m: meta.m, n: meta.n },
+    share: shareB64,
+  };
+  return options.sharePassphrase !== undefined
+    ? encryptShareEnvelope(envelope, options.sharePassphrase)
+    : envelope;
 }
 
 /**
  * Verifies that the custodian's private key can AEAD-unwrap their recipient entry
  * and that the resulting share has the expected byte length (does not prove VSS consistency).
  */
-export async function verifyShareForFile(inputPath, unlockedKey) {
-  const env = await unwrapShareFromFile(inputPath, unlockedKey);
+export async function verifyShareForFile(inputPath, unlockedKey, options = {}) {
+  if (!unlockedKey || !unlockedKey.id) throw new Error('Unlocked private key is required.');
+  const meta = await parseSealedFileMeta(inputPath, { computeFileSha256: true });
+  if (options.expectedSha256 !== undefined) {
+    assertExpectedArchiveSha256(meta.fileSha256, options.expectedSha256, inputPath);
+  }
+  const rec = meta.headerObj.recipients.find((r) => r.id === unlockedKey.id);
+  if (!rec) {
+    throw new Error(`Custodian "${unlockedKey.id}" is not an authorized recipient of "${inputPath}".`);
+  }
+  const secret = unwrapSecret(rec, unlockedKey, meta.unwrapOpts);
+  const expectedLen = meta.n === 1 ? 32 : 33;
+  try {
+    if (secret.length !== expectedLen) {
+      throw new Error(`Invalid unwrapped share length (${secret.length} bytes, expected ${expectedLen}).`);
+    }
+  } finally {
+    secret.fill(0);
+  }
   return {
     valid: true,
-    custodianId: env.custodianId,
-    format: env.format,
-    headerSha256: env.headerSha256,
-    threshold: env.threshold,
+    custodianId: unlockedKey.id,
+    format: meta.format,
+    headerSha256: meta.headerSha256,
+    fileSha256: meta.fileSha256,
+    threshold: { m: meta.m, n: meta.n },
   };
 }
 

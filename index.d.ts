@@ -224,14 +224,22 @@ export declare function unlockPrivateKey(
   passphrase: string
 ): UnlockedPrivateKey;
 
+export interface WrapSecretOptions {
+  protocolVersion?: string;
+  /** Optional 32-byte SHA-256 header context bound into v3 AEAD AAD. */
+  aadContext?: Buffer | Uint8Array;
+}
+
 export declare function wrapSecret(
   secretBytes: Buffer,
-  recipientPubKey: HybridPublicKey
+  recipientPubKey: HybridPublicKey,
+  options?: WrapSecretOptions
 ): WrappedRecipient;
 
 export declare function unwrapSecret(
   recipientEntry: WrappedRecipient,
-  unlockedPrivateKey: UnlockedPrivateKey
+  unlockedPrivateKey: UnlockedPrivateKey,
+  options?: WrapSecretOptions
 ): Buffer;
 export declare function computePublicKeyFingerprint(
   pubKey: HybridPublicKey | SigningPublicKey
@@ -430,6 +438,13 @@ export type AnyShareEnvelope = ShareEnvelope | EncryptedShareEnvelope;
 export interface UnwrapShareOptions {
   /** Optional passphrase (>= 8 chars) to encrypt the .pqshare envelope at rest. */
   sharePassphrase?: string;
+  /** Optional expected 64-char SHA-256 hex digest (optionally prefixed with "sha256:") of the full sealed archive. */
+  expectedSha256?: string;
+}
+
+export interface VerifyShareOptions {
+  /** Optional expected 64-char SHA-256 hex digest (optionally prefixed with "sha256:") of the full sealed archive. */
+  expectedSha256?: string;
 }
 
 export interface VerifyShareResult {
@@ -437,6 +452,7 @@ export interface VerifyShareResult {
   custodianId: string;
   format: string;
   headerSha256: string;
+  fileSha256: string;
   threshold: ThresholdPolicy;
 }
 
@@ -462,7 +478,8 @@ export declare function unwrapShareFromFile(
 
 export declare function verifyShareForFile(
   inputPath: string,
-  unlockedKey: UnlockedPrivateKey
+  unlockedKey: UnlockedPrivateKey,
+  options?: VerifyShareOptions
 ): Promise<VerifyShareResult>;
 
 export declare function encryptShareEnvelope(
