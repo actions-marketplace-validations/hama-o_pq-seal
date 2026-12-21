@@ -25,7 +25,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
    Optional Detached Hybrid Signature (ML-DSA-65 / FIPS 204 + Ed25519, signed timestamp)
 ```
 
-## Key Features (v3.13.0)
+## Key Features (v3.14.0)
 - **M-of-N Post-Quantum Threshold Sealing:** Split recovery authority across `N` custodians requiring any `M` to cooperate (`2 <= M <= N <= 255`), using branchless, table-free `GF(2^8)` Shamir arithmetic.
 - **Hardened Hybrid KEM (`pq-seal-v3`):** Combines `ML-KEM-768 + X25519` with X-Wing-style transcript hashing (`ephPub || recPub || pqCt || recPqPub`) and header-context AAD binding, with immutable `v3.7.0` fixtures verifying backward compatibility for legacy `pq-seal-v2` files.
 - **TOCTOU-Safe Hybrid Signatures (`ML-DSA-65 + Ed25519`):** Supports **Encrypt-then-Sign** and **Verify-then-Decrypt** with mandatory `signerId` matching, authenticated `signedAt` timestamps, and in-pass ciphertext `SHA-256` verification before atomic `fsync`/`rename`.
@@ -50,6 +50,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
 - [x] **v3.11.0:** Cross-device share transport (`unwrap-share`, `verify-share`, `combine`) for binary and `.env` files, plus signature timestamp verification (`--max-age`, `--min-signed-at`).
 - [x] **v3.12.0:** In-memory `pq-seal run`, passphrase-protected `.pqshare` envelopes, git `pre-commit` guard, and Web/CLI `.env` escaped-quote parity (`F-15`, PR #7).
 - [x] **v3.13.0:** Read-only `pq-seal doctor` security auditor, `--allow-empty` empty-input pipeline guard, and `.pqseal.json` config error redaction.
+- [x] **v3.14.0:** Independent manual whitebox security audit of core cryptography (`0 Critical / 0 High / 0 Medium`) and full remediation of actionable findings (`PQS-001`..`PQS-008`), including `--expect-sha256` full-archive pinning for detached share release.
 
 ## Security & Independent Audit
 
@@ -58,7 +59,7 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
 - Shamir Secret Sharing over GF(2^8) & `.pqshare` AAD/replay bindings (`src/shares.js`, `src/shamir.js`)
 - Hybrid ML-DSA-65 + Ed25519 signature verification & version paths (`src/signatures.js`)
 
-The full report — authored by independent security researcher **Muhammad Shahid** — along with our remediation log is published openly in [`docs/reviews/`](docs/reviews/2026-12-independent-security-audit.md).
+The full report — authored by independent security researcher [**Muhammad Shahid**](https://www.upwork.com/freelancers/~01a5472861c36d18a8) — along with our remediation log is published openly in [`docs/reviews/`](docs/reviews/2026-12-independent-security-audit.md).
 
 We maintain full transparency and **welcome additional independent audits** and community security reviews at any time. See [`SECURITY.md`](SECURITY.md) and [`REVIEW_GUIDE.md`](REVIEW_GUIDE.md) for scope, threat model, and disclosure details.
 
@@ -363,7 +364,7 @@ With only one share, `combine` refuses: `Threshold requires at least 2 of 3 shar
 | :--- | :--- |
 | Internal self-audit | Done: findings and remediations in [AUDIT.md](AUDIT.md), formal spec & KATs in [SPEC.md](SPEC.md), threat model in [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Community review | In progress: [PR #7](https://github.com/hama-o/pq-seal/pull/7) (web/CLI `.env` quote-parsing parity, fixed as `F-15`, credited in [CHANGELOG.md](CHANGELOG.md)); [Issue #5](https://github.com/hama-o/pq-seal/issues/5) open for further review |
-| Independent third-party cryptographic audit | **Done (core cryptography, v3.13.0):** [Full Report](docs/reviews/2026-12-independent-security-audit.md) by Muhammad Shahid; open to additional independent reviews |
+| Independent third-party cryptographic audit | **Done (core cryptography, v3.13.0):** [Full Report](docs/reviews/2026-12-independent-security-audit.md) by [Muhammad Shahid](https://www.upwork.com/freelancers/~01a5472861c36d18a8); open to additional independent reviews |
 
 See [SECURITY.md](SECURITY.md) for full audit scope, operational warnings, and vulnerability disclosure. Additional independent third-party or community reviews are always welcome.
 

@@ -1,6 +1,6 @@
 # pq-seal v3 Cryptographic Protocol Specification
 
-- **Status:** Stable (Reference Implementation: v3.13.0)
+- **Status:** Stable (Reference Implementation: v3.14.0)
 - **Protocol Identifier:** `pq-seal-v3` (with backward-compatible read/decrypt/verify/rotate support for legacy `pq-seal-v2`)
 - **Primary Goals:** Post-Quantum Hybrid Encryption, Streaming Large-File Support, Passphrase-Protected Keys, M-of-N Threshold Secret Sharing, and Fail-Closed `.env` Value Sealing.
 
@@ -141,7 +141,7 @@ Implementations MUST reject archives or key files that violate these bounds befo
 - `HdrLen`: `1 <= HdrLen <= 1,048,576` bytes (1 MiB).
 - `chunkSize`: integer in `[1,024 .. 16,777,216]` bytes (1 KiB to 16 MiB).
 - `noncePrefix`: exact 7 bytes (`96-bit GCM nonce = 7B prefix || 4B index || 1B isFinal`).
-- `scrypt` KDF: `N` must be a power of 2 in `[16,384 .. 131,072]`, `r` in `[1 .. 16]`, `p` in `[1 .. 4]`.
+- `scrypt` KDF: `N` must be a power of 2 in `[16,384 .. 131,072]`, `r` in `[1 .. 16]`, `p` in `[1 .. 4]`, satisfying RFC 7914 (`N < 2^(16*r)`) and runtime memory bound `128 * r * (N + p + 2) <= 256 MiB`.
 
 ---
 

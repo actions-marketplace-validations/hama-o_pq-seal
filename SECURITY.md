@@ -7,7 +7,7 @@
 
 | Date | Version / Commit | Auditor | Scope | Report |
 | :--- | :--- | :--- | :--- | :--- |
-| Dec 2026 | `v3.13.0` (`c426ba8`) | **Muhammad Shahid** (Independent Security Researcher) | Core Cryptography (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) | [Full Report](docs/reviews/2026-12-independent-security-audit.md) |
+| Dec 2026 | `v3.13.0` (`c426ba8`) | [**Muhammad Shahid**](https://www.upwork.com/freelancers/~01a5472861c36d18a8) (Independent Security Researcher) | Core Cryptography (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) | [Full Report](docs/reviews/2026-12-independent-security-audit.md) |
 
 **Audit Policy:** `pq-seal` is an independently audited, open-source project. All reported findings from the review above have been verified and addressed (see the linked report for details). We remain open and ready for further independent third-party or community audits — anyone wishing to inspect or audit the codebase can start with [`REVIEW_GUIDE.md`](REVIEW_GUIDE.md) and [`SPEC.md`](SPEC.md).
 
@@ -15,8 +15,8 @@
 
 | Version | Supported | Status |
 | :--- | :--- | :--- |
-| `v3.13.x` | Yes | Current release line (`pq-seal doctor`, `--allow-empty` guard, config error redaction, `pq-seal run`, protected `.pqshare`, `pre-commit` guard) |
-| `v3.10.x – v3.12.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.13.x` recommended) |
+| `v3.14.x` | Yes | Current release line (independent core cryptography audit remediations `PQS-001`..`PQS-008`, `--expect-sha256` on share release, `pq-seal doctor`, `pq-seal run`, protected `.pqshare`) |
+| `v3.10.x – v3.13.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.14.x` recommended) |
 | `< v3.10.0` | No | End of life |
 
 > **Backward Compatibility:** `v3.13.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).

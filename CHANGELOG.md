@@ -2,6 +2,17 @@
 
 All notable changes to `@hama-o/pq-seal` are documented in this file.
 
+## [3.14.0] - 2026-12-21
+### Security (Independent Core Cryptography Audit Remediations)
+Published the verbatim independent manual whitebox cryptographic security review of `v3.13.0` (commit `c426ba8`) by [Muhammad Shahid](https://www.upwork.com/freelancers/~01a5472861c36d18a8) in [`docs/reviews/`](docs/reviews/2026-12-independent-security-audit.md) (**0 Critical, 0 High, 0 Medium**, 2 Low, 6 Informational) and remediated all actionable findings:
+- **Future-Dated Signature Freshness Guard (`PQS-001`, `src/signatures.js`):** Applied the `+60s` future-timestamp rejection whenever either `--max-age` or `--min-signed-at` is enabled (previously enforced only inside the `--max-age` branch).
+- **Archive-Specific Authorization Binding (`PQS-008`, `src/shares.js`, `src/cli.js`):** Added `--expect-sha256 <sha256>` (and `expectedSha256` API option) to `unwrap-share` and `verify-share` to verify the complete archive SHA-256 digest before releasing a share, and displayed the full archive SHA-256 in CLI output.
+- **Strict `aadContext` Validation (`PQS-002`, `src/keys.js`, `index.d.ts`):** Accepted only 32-byte `Buffer` or `Uint8Array` values for `aadContext` (throwing on invalid types/lengths) and documented `WrapSecretOptions` in `index.d.ts`.
+- **Protected Share Metadata & Version Validation (`PQS-003`, `PQS-005`, `src/shares.js`):** Enforced strict integer threshold bounds (`1 <= m <= n <= 255`) and `version === "pq-seal-v3"` validation in `decryptShareEnvelope`.
+- **RFC 7914 & Runtime `scrypt` Bounds (`PQS-006`, `src/keys.js`, `SPEC.md`):** Rejected runtime-invalid `scrypt` tuples violating `N < 2^(16*r)` or exceeding the 256 MiB memory cap (`128 * r * (N + p + 2)`).
+- **Canonical X25519 Key Validation & ML-KEM Cleanup (`PQS-007`, `src/keys.js`):** Rejected non-canonical X25519 recipient SPKI encodings on wrap and explicitly zeroed ML-KEM shared-secret buffers in `finally` blocks.
+- **Regression Suite:** Added `tests/audit-remediations.test.js` covering `PQS-001` through `PQS-008`.
+
 ## [3.13.0] - 2026-12-14
 ### Security
 - **Config Error Redaction (`src/config.js`):** Replaced raw `JSON.parse` error messages and echoed field values in `.pqseal.json` errors with fixed messages (and sanitized/length-bounded unknown field names) so malformed config files never leak file content prefixes in CLI or `doctor` output.
