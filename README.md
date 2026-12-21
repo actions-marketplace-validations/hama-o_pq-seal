@@ -9,7 +9,7 @@
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-pq--seal-blue?logo=github)](https://github.com/marketplace/actions/pq-seal-post-quantum-secret-sealing)
 [![Security Audit](https://img.shields.io/badge/Security%20Audit-Independent%20Review%20(v3.13.0)-brightgreen)](docs/reviews/2026-12-independent-security-audit.md)
 
-> **Live Web UI (100% Client-Side, Local Bundle):** [Try pq-seal online](https://hama-o.github.io/pq-seal/) | **Protocol Spec & KATs:** [SPEC.md](SPEC.md) | **Threat Model:** [THREAT_MODEL.md](THREAT_MODEL.md) | **Self-Audit:** [AUDIT.md](AUDIT.md) | **Security Policy:** [SECURITY.md](SECURITY.md) | **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+> **Live Web UI (100% Client-Side, Local Bundle):** [Try pq-seal online](https://hama-o.github.io/pq-seal/) | **Protocol Spec & KATs:** [SPEC.md](SPEC.md) | **Threat Model:** [THREAT_MODEL.md](THREAT_MODEL.md) | **Independent Audit:** [Report](docs/reviews/2026-12-independent-security-audit.md) | **Self-Audit:** [AUDIT.md](AUDIT.md) | **Security Policy:** [SECURITY.md](SECURITY.md) | **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 
 ## Architecture (4-Layer Design — `pq-seal-v3`)

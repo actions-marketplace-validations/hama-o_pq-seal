@@ -1,4 +1,4 @@
-# pq-seal v3.13.0 — Security Self-Audit, Findings & Architecture Review
+# pq-seal v3.14.0 — Security Self-Audit, Findings & Architecture Review
 
 > **Status:** Internal Security Self-Audit + Adversarial Review + Automated Static Analysis. For the independent third-party core cryptography audit report, see [`docs/reviews/2026-12-independent-security-audit.md`](docs/reviews/2026-12-independent-security-audit.md) and [`SECURITY.md`](SECURITY.md).
 > **Protocol:** `pq-seal-v3` (with backward-compatible read/decrypt/verify support for legacy `pq-seal-v2`).
@@ -31,6 +31,7 @@
 | **Read-Only Security Audit (`pq-seal doctor`, `v3.13.0`)** | `src/doctor.js` performs offline, non-recursive directory checks (key permissions, `.pqseal.json`, headers, plaintext `.env`/`.pqshare`, `.pqsig`, git hooks, env vars) without decrypting, following symlinks, or writing files, with ANSI sanitization | Verified (`tests/doctor.test.js`) |
 | **Config Error Redaction (`v3.13.0`)** | `src/config.js` replaces raw `JSON.parse` errors and echoed field values with fixed messages and sanitized unknown field names | Verified (`tests/doctor.test.js`) |
 | **Empty-Input Pipeline Guard (`v3.13.0`)** | `seal-env` and `encrypt -` refuse 0-variable / 0-byte inputs unless `--allow-empty` is passed, preventing silent data loss on failed upstream pipes | Verified |
+| **Independent Audit Remediations (`v3.14.0`)** | Remediated all actionable findings (`PQS-001`..`PQS-008`) from the Dec 2026 independent core cryptography audit (`--expect-sha256` archive pinning, strict 32-byte `aadContext`, future-dated `--min-signed-at` rejection, RFC 7914 `scrypt` bounds, canonical X25519 checks, and ML-KEM secret zeroing) | Verified (`tests/audit-remediations.test.js`) |
 
 ## 2. Security Review Findings & Remediations History
 
@@ -73,15 +74,13 @@ External community-reported findings are tracked here alongside internal finding
 7. **Streaming Decryption to `stdout` (`-`):** When decrypting to a file path, atomic temporary writes ensure no plaintext is persisted if authentication fails. When streaming directly to `stdout`, each chunk is authenticated before being emitted, but earlier chunks are written before later chunks are verified.
 8. **Unauthenticated Header Inspection (`inspect`):** `pq-seal inspect` reads unauthenticated header metadata without a private key. Displayed recipients and policies do not prove file integrity or signature validity until decryption/verification succeeds.
 
-## 4. Auditor Checklist for Future Independent Review
-- Verify X-Wing-style HKDF transcript binding and share context AAD in `src/keys.js`, `src/stream.js`, and `src/env.js`.
-- Verify branchless `GF(2^8)` arithmetic (`0x11b`) and Lagrange interpolation edge cases in `src/shamir.js`.
-- Review `headerHash` binding, lookahead chunk framing, `fsync` durability, and EOF handling in `src/stream.js` and `src/rotate.js`.
-- Audit fail-closed `.env` parsing and `keyCount` integrity checks in `src/env.js` and `src/inspect.js`.
-- Review CLI passphrase handling, `--passphrase-file` permission checks, ANSI sanitization, and `stdin`/`stdout` guardrails in `src/cli.js`.
-- Audit browser-to-CLI binary & `.env` interoperability and local vendored bundle integrity in `docs/index.html`.
-- Audit `src/shares.js` for `headerSha256`/`format` binding, duplicate `custodianId` and Shamir `x` coordinate rejection, and `precomputedDek` zeroization.
-- Audit signature timestamp enforcement (`parseDurationMs`, `--max-age`, `--min-signed-at`, future clock-skew limit, and `v2` rejection) in `src/signatures.js`.
-- Audit `src/shares.js` passphrase-protected share encryption (`buildShareAtRestAAD`, `encryptShareEnvelope`, `decryptShareEnvelope`) and `src/run.js` child environment scrubbing (`PQ_SEAL_PASSPHRASE`).
-- Audit `src/precommit.js` staged-blob inspection and hook installation overwrite guard.
-- Audit `src/doctor.js` symlink/read-only boundaries, ANSI sanitization, and `src/config.js` error redaction.
+## 4. Independent Audit Coverage & Checklist for Additional Reviews
+- [x] **Audited (Dec 2026, `v3.13.0` / `c426ba8`):** Hybrid KEM combiner, key-at-rest wrapping, `scrypt` bounds, and `aadContext` in `src/keys.js` — [Full Report](docs/reviews/2026-12-independent-security-audit.md) (remediated in `v3.14.0`).
+- [x] **Audited (Dec 2026, `v3.13.0` / `c426ba8`):** Branchless `GF(2^8)` arithmetic (`0x11b`) and Lagrange interpolation edge cases in `src/shamir.js`.
+- [x] **Audited (Dec 2026, `v3.13.0` / `c426ba8`):** Detached `.pqshare` envelopes, `headerSha256`/`format` binding, passphrase-protected shares, and duplicate-share rejection in `src/shares.js` (remediated in `v3.14.0`).
+- [x] **Audited (Dec 2026, `v3.13.0` / `c426ba8`):** Hybrid `ML-DSA-65 + Ed25519` verification and timestamp policies (`--max-age`, `--min-signed-at`) in `src/signatures.js` (remediated in `v3.14.0`).
+- [ ] Review `headerHash` binding, lookahead chunk framing, `fsync` durability, and EOF handling in `src/stream.js` and `src/rotate.js`.
+- [ ] Audit fail-closed `.env` parsing and `keyCount` integrity checks in `src/env.js` and `src/inspect.js`.
+- [ ] Review CLI passphrase handling, `--passphrase-file` permission checks, ANSI sanitization, `src/run.js` child env scrubbing, and `stdin`/`stdout` guardrails in `src/cli.js`.
+- [ ] Audit browser-to-CLI binary & `.env` interoperability and local vendored bundle integrity in `docs/pqseal-web.js` and `docs/index.html`.
+- [ ] Audit `src/precommit.js` staged-blob inspection, `src/doctor.js` symlink/read-only boundaries, and `src/config.js` error redaction.

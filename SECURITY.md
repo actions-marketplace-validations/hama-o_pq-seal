@@ -19,7 +19,7 @@
 | `v3.10.x – v3.13.x` | Yes | Previous stable releases (security fixes only; upgrade to `v3.14.x` recommended) |
 | `< v3.10.0` | No | End of life |
 
-> **Backward Compatibility:** `v3.13.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
+> **Backward Compatibility:** `v3.14.x` writes the hardened `pq-seal-v3` format by default while retaining full read/decrypt/verify/rotate compatibility with legacy `pq-seal-v2` archives, `.env.pqseal` files, keys, and `.pqsig` signatures (verified continuously against immutable `v3.7.0` fixtures).
 
 ## Operational Security Warnings
 
@@ -42,7 +42,7 @@ POSIX file modes (`0o600`) applied to private keys and decrypted files are enfor
 
 ### Unwrapped Share Files (`.pqshare`)
 Files produced by `pq-seal unwrap-share` contain raw Shamir share material (Base64-encoded without a passphrase) for a single target file. Always transmit `.pqshare` files over end-to-end encrypted channels, keep `0600` permissions, and securely delete them immediately after running `pq-seal combine`.
-Prefer passphrase-protected shares (`pq-seal unwrap-share ... --protect` or `--share-passphrase-file`) whenever `.pqshare` files cross devices or untrusted storage.
+Prefer passphrase-protected shares (`pq-seal unwrap-share ... --protect` or `--share-passphrase-file`) whenever `.pqshare` files cross devices or untrusted storage. Before releasing a share, authenticate the full target archive with `--expect-sha256 <sha256>` (obtained over a trusted channel) to prevent mixed-archive share release (`PQS-008`).
 
 ### Signature Timestamp Policies (`--max-age` / `--min-signed-at`)
 Timestamp freshness checks rely on the verifying machine's local clock (allowing up to 60 seconds of future skew) and intentionally reject legacy `pq-seal-v2` signatures because `signedAt` was not authenticated in `v2`.

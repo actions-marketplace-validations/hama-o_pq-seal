@@ -1,13 +1,14 @@
-# pq-seal v3.13.0 — Focused Reviewer Guide
+# pq-seal v3.14.0 — Focused Reviewer Guide
 
 Thank you for taking a look at `pq-seal`. You do **not** need to read the entire repository (~5.7k LOC). Below are the exact high-value security questions, the files to inspect, and how to run the test suite in under a minute.
 
-- **Fixed Review Target:** tag [`v3.13.0`](https://github.com/hama-o/pq-seal/releases/tag/v3.13.0)
+- **Fixed Review Target:** tag [`v3.14.0`](https://github.com/hama-o/pq-seal/releases/tag/v3.14.0)
+- **Completed Independent Audit (Core Crypto):** [`docs/reviews/2026-12-independent-security-audit.md`](docs/reviews/2026-12-independent-security-audit.md) (`src/keys.js`, `src/shamir.js`, `src/shares.js`, `src/signatures.js` at `v3.13.0` / `c426ba8`; remediated in `v3.14.0`)
 - **Protocol Spec & KATs:** [`SPEC.md`](SPEC.md) | **Threat Model:** [`THREAT_MODEL.md`](THREAT_MODEL.md) | **Self-Audit:** [`AUDIT.md`](AUDIT.md)
 - **Quick Local Setup:**
 ```bash
 git clone https://github.com/hama-o/pq-seal.git
-cd pq-seal && git checkout v3.13.0
+cd pq-seal && git checkout v3.14.0
 npm ci && npm test
 ```
 
