@@ -71,7 +71,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@noble/post-quantum": "^0.7.1"
+    "@noble/post-quantum": "^0.8.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
