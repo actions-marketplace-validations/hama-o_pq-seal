@@ -218,7 +218,7 @@ AAD = "<version>:signing-key:scrypt-aes256gcm"
 - **Compromised Endpoint:** Keyloggers, malware, or memory-dumping attacks on the machine performing encryption or M-of-N reconstruction.
 - **Metadata Hiding:** File size (approximate), chunk count, recipient count, recipient `id` labels, and `.env` variable names/comments are visible.
 - **Side-Channel Resistance in JS:** JavaScript/V8 runtimes do not provide strict constant-time execution guarantees at the hardware level.
-- **Independent Audit Status:** This specification and its reference implementation have not yet undergone a formal third-party cryptographic audit.
+- **Independent Audit Scope:** The core cryptographic implementation (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) at `v3.13.0` (`c426ba8`) has undergone an independent manual whitebox audit (see [`SECURITY.md`](SECURITY.md)); full-protocol formal verification remains open for future reviews.
 
 ## Known-Answer Test Vectors (KATs — `pq-seal-v3`)
 

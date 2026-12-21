@@ -7,6 +7,7 @@
 [![Security Tests](https://github.com/hama-o/pq-seal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hama-o/pq-seal/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-pq--seal-blue?logo=github)](https://github.com/marketplace/actions/pq-seal-post-quantum-secret-sealing)
+[![Security Audit](https://img.shields.io/badge/Security%20Audit-Independent%20Review%20(v3.13.0)-brightgreen)](docs/reviews/2026-12-independent-security-audit.md)
 
 > **Live Web UI (100% Client-Side, Local Bundle):** [Try pq-seal online](https://hama-o.github.io/pq-seal/) | **Protocol Spec & KATs:** [SPEC.md](SPEC.md) | **Threat Model:** [THREAT_MODEL.md](THREAT_MODEL.md) | **Self-Audit:** [AUDIT.md](AUDIT.md) | **Security Policy:** [SECURITY.md](SECURITY.md) | **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
@@ -49,6 +50,17 @@ Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chun
 - [x] **v3.11.0:** Cross-device share transport (`unwrap-share`, `verify-share`, `combine`) for binary and `.env` files, plus signature timestamp verification (`--max-age`, `--min-signed-at`).
 - [x] **v3.12.0:** In-memory `pq-seal run`, passphrase-protected `.pqshare` envelopes, git `pre-commit` guard, and Web/CLI `.env` escaped-quote parity (`F-15`, PR #7).
 - [x] **v3.13.0:** Read-only `pq-seal doctor` security auditor, `--allow-empty` empty-input pipeline guard, and `.pqseal.json` config error redaction.
+
+## Security & Independent Audit
+
+`pq-seal` has undergone an **independent manual whitebox security audit** covering its core cryptographic implementation (`v3.13.0`, commit `c426ba8`), including:
+- Hybrid KEM combiner & key-at-rest wrapping (`src/keys.js`)
+- Shamir Secret Sharing over GF(2^8) & `.pqshare` AAD/replay bindings (`src/shares.js`, `src/shamir.js`)
+- Hybrid ML-DSA-65 + Ed25519 signature verification & version paths (`src/signatures.js`)
+
+The full report — authored by independent security researcher **Muhammad Shahid** — along with our remediation log is published openly in [`docs/reviews/`](docs/reviews/2026-12-independent-security-audit.md).
+
+We maintain full transparency and **welcome additional independent audits** and community security reviews at any time. See [`SECURITY.md`](SECURITY.md) and [`REVIEW_GUIDE.md`](REVIEW_GUIDE.md) for scope, threat model, and disclosure details.
 
 ## Installation (npm)
 ```bash
@@ -278,7 +290,7 @@ Measured on a **1 MB file** (file-to-file on disk: `pq-seal v3` 64 KB streaming 
 > **Streaming & file-size limits:** `encrypt`, `decrypt`, `combine`, and `sign` process files via streaming in 64 KB chunks with constant memory (~90 MB) for any practical file size (tested on 600 MB archives; ~0.03% authentication-tag overhead). The 10 MB limit (`MAX_ENV_FILE_SIZE`) applies only to `.env` files (`seal-env`), and 256 KB applies to JSON keys and signatures. Use the CLI (not the browser web UI) for large files.
 
 ## What `pq-seal` Does NOT Do
-* **No independent third-party audit yet:** Primitives come from `@noble/post-quantum` and Node.js `node:crypto`, and the repository includes internal self-audit docs and KATs, but has not undergone an external cryptographic audit.
+* **Scoped independent audit (not a full-repo enterprise audit):** The core cryptographic modules (`src/keys.js`, `src/shares.js`, `src/shamir.js`, `src/signatures.js`) have undergone an independent manual whitebox audit (see [`docs/reviews/`](docs/reviews/2026-12-independent-security-audit.md)), and we welcome additional full-scope community or third-party audits.
 * **Not distributed MPC:** `M-of-N` recovery reconstructs the DEK in memory on the decrypting host (Threshold Secret Sharing); the host must be trusted at decryption time.
 * **No Verifiable Secret Sharing (VSS):** A corrupted share causes AEAD authentication to fail without identifying which custodian's share was faulty.
 * **No protection against a compromised host:** An attacker with root/admin access or process-memory visibility (`/proc/<pid>/environ`, debuggers, core dumps) can read secrets while `pq-seal run` executes.
@@ -337,7 +349,7 @@ With only one share, `combine` refuses: `Threshold requires at least 2 of 3 shar
 | **Built-in detached signatures** | Hybrid ML-DSA-65 + Ed25519 with timestamp freshness checks | No (encryption only, by design) | No (internal MAC authentication only) |
 | **In-memory secret execution** | `pq-seal run` (dangerous-env blocklist + `--only`) | External wrapper / piping | `sops exec-env` / `sops exec-file` |
 | **Cloud KMS / HSM / SSH keys** | Not supported (local passphrase-encrypted JSON keys) | SSH keys + plugins (e.g. YubiKey) | Native AWS/GCP/Azure KMS, HashiCorp Vault (Transit), PGP, `age` |
-| **Runtime & maturity** | Node.js (>=20.19) + browser Web UI; no third-party audit yet | Static Go binary; widely adopted | Static Go binary; widely adopted |
+| **Runtime & maturity** | Node.js (>=20.19) + browser Web UI; independently audited core cryptography (v3.13.0) | Static Go binary; widely adopted | Static Go binary; widely adopted |
 
 *Comparison last verified: December 2026.*
 
@@ -351,9 +363,9 @@ With only one share, `combine` refuses: `Threshold requires at least 2 of 3 shar
 | :--- | :--- |
 | Internal self-audit | Done: findings and remediations in [AUDIT.md](AUDIT.md), formal spec & KATs in [SPEC.md](SPEC.md), threat model in [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Community review | In progress: [PR #7](https://github.com/hama-o/pq-seal/pull/7) (web/CLI `.env` quote-parsing parity, fixed as `F-15`, credited in [CHANGELOG.md](CHANGELOG.md)); [Issue #5](https://github.com/hama-o/pq-seal/issues/5) open for further review |
-| Independent third-party cryptographic audit | **Not yet done.** Actively seeking reviewers |
+| Independent third-party cryptographic audit | **Done (core cryptography, v3.13.0):** [Full Report](docs/reviews/2026-12-independent-security-audit.md) by Muhammad Shahid; open to additional independent reviews |
 
-Community reviews and contributions are not a substitute for a formal audit. See [SECURITY.md](SECURITY.md) before using for high-value production secrets. Current review target: tag [`v3.13.0`](https://github.com/hama-o/pq-seal/releases/tag/v3.13.0). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+See [SECURITY.md](SECURITY.md) for full audit scope, operational warnings, and vulnerability disclosure. Additional independent third-party or community reviews are always welcome.
 
 ## GitHub Actions (CI/CD)
 Decrypt `.env.pqseal`, rotate keys, inspect metadata, or verify & decrypt build artifacts in one step:
