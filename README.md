@@ -11,19 +11,14 @@
 
 > **Live Web UI (100% Client-Side, Local Bundle):** [Try pq-seal online](https://hama-o.github.io/pq-seal/) | **Protocol Spec & KATs:** [SPEC.md](SPEC.md) | **Threat Model:** [THREAT_MODEL.md](THREAT_MODEL.md) | **Independent Audit:** [Report](docs/reviews/2026-12-independent-security-audit.md) | **Self-Audit:** [AUDIT.md](AUDIT.md) | **Security Policy:** [SECURITY.md](SECURITY.md) | **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hama-o/pq-seal/main/docs/assets/pq-seal-demo.svg" alt="pq-seal CLI Demo" width="760" />
+</p>
 
 ## Architecture (4-Layer Design — `pq-seal-v3`)
-```text
-Plaintext File ──▶ Chunked AES-256-GCM (64 KB streaming, headerHash + chunkIndex + isFinal AAD)
-                        ▲
-                 Random 256-bit DEK
-                        │
-        Shamir's Secret Sharing over GF(2^8) (M-of-N shares, table-free)
-                        │
-   Per-Custodian Hybrid KEM (ML-KEM-768 / FIPS 203 + X25519 + X-Wing-style HKDF-SHA256)
-                        │
-   Optional Detached Hybrid Signature (ML-DSA-65 / FIPS 204 + Ed25519, signed timestamp)
-```
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hama-o/pq-seal/main/docs/assets/pq-seal-architecture.svg" alt="pq-seal-v3 4-Layer Architecture" width="760" />
+</p>
 
 ## Key Features (v3.14.0)
 - **M-of-N Post-Quantum Threshold Sealing:** Split recovery authority across `N` custodians requiring any `M` to cooperate (`2 <= M <= N <= 255`), using branchless, table-free `GF(2^8)` Shamir arithmetic.
