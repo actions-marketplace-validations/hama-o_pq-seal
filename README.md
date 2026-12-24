@@ -11,6 +11,9 @@
 
 > **Live Web UI (100% Client-Side, Local Bundle):** [Try pq-seal online](https://hama-o.github.io/pq-seal/) | **Protocol Spec & KATs:** [SPEC.md](SPEC.md) | **Threat Model:** [THREAT_MODEL.md](THREAT_MODEL.md) | **Independent Audit:** [Report](docs/reviews/2026-12-independent-security-audit.md) | **Self-Audit:** [AUDIT.md](AUDIT.md) | **Security Policy:** [SECURITY.md](SECURITY.md) | **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hama-o/pq-seal/main/docs/assets/pq-seal-demo.svg" alt="pq-seal CLI Demo" width="760" />
+</p>
 
 ## Architecture (4-Layer Design — `pq-seal-v3`)
 ```text
