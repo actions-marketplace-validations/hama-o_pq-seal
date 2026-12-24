@@ -1,0 +1,74 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430">
+  <style>
+    .bg { fill: #0d1117; }
+    .bar { fill: #161b22; }
+    .border { fill: none; stroke: #30363d; stroke-width: 1.5; }
+    .title { fill: #8b949e; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+    .txt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14.5px; }
+    .comment { fill: #7ee787; }
+    .prompt { fill: #58a6ff; font-weight: bold; }
+    .cmd { fill: #e6edf3; }
+    .flag { fill: #79c0ff; }
+    .ok { fill: #3fb950; font-weight: bold; }
+    .dim { fill: #8b949e; }
+
+    .l1 { opacity: 0; animation: s1 24s infinite; }
+    .l2 { opacity: 0; animation: s2 24s infinite; }
+    .l3 { opacity: 0; animation: s3 24s infinite; }
+    .l4 { opacity: 0; animation: s4 24s infinite; }
+    .l5 { opacity: 0; animation: s5 24s infinite; }
+    .l6 { opacity: 0; animation: s6 24s infinite; }
+    .l7 { opacity: 0; animation: s7 24s infinite; }
+    .l8 { opacity: 0; animation: s8 24s infinite; }
+    .l9 { opacity: 0; animation: s9 24s infinite; }
+
+    @keyframes s1 { 0%, 2% { opacity: 0; } 5%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s2 { 0%, 9% { opacity: 0; } 12%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s3 { 0%, 17% { opacity: 0; } 20%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s4 { 0%, 30% { opacity: 0; } 33%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s5 { 0%, 38% { opacity: 0; } 41%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s6 { 0%, 46% { opacity: 0; } 49%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s7 { 0%, 59% { opacity: 0; } 62%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s8 { 0%, 67% { opacity: 0; } 70%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes s9 { 0%, 75% { opacity: 0; } 78%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+  </style>
+
+  <!-- Window Frame -->
+  <rect class="bg" x="1" y="1" width="878" height="428" rx="12" />
+  <path class="bar" d="M 1 13 Q 1 1 13 1 L 867 1 Q 879 1 879 13 L 879 38 L 1 38 Z" />
+  <line x1="1" y1="38" x2="879" y2="38" stroke="#30363d" stroke-width="1" />
+  <rect class="border" x="1" y="1" width="878" height="428" rx="12" />
+
+  <!-- macOS Dots -->
+  <circle cx="22" cy="20" r="6" fill="#ff5f56" />
+  <circle cx="42" cy="20" r="6" fill="#ffbd2e" />
+  <circle cx="62" cy="20" r="6" fill="#27c93f" />
+  <text class="title" x="440" y="24" text-anchor="middle">pq-seal — Zero-Server Post-Quantum Threshold Secret Sealing</text>
+
+  <!-- Step 1: Seal .env -->
+  <text class="txt comment l1" x="26" y="78"># 1. Seal .env with 2-of-3 Post-Quantum Threshold (ML-KEM-768 + X25519)</text>
+  <text class="txt l2" x="26" y="106">
+    <tspan class="prompt">$ </tspan><tspan class="cmd">pq-seal seal-env .env .env.pqseal </tspan><tspan class="flag">-k alice.pub -k bob.pub -k carol.pub -t 2</tspan>
+  </text>
+  <text class="txt l3" x="26" y="134">
+    <tspan class="ok">[OK] </tspan><tspan class="dim">Sealed 4 secrets -&gt; .env.pqseal (2-of-3 threshold, PQSL-v3)</tspan>
+  </text>
+
+  <!-- Step 2: Zero-Disk Run -->
+  <text class="txt comment l4" x="26" y="192"># 2. Inject secrets directly into RAM (Zero-Disk — no plaintext .env written)</text>
+  <text class="txt l5" x="26" y="220">
+    <tspan class="prompt">$ </tspan><tspan class="cmd">pq-seal run .env.pqseal </tspan><tspan class="flag">-k alice.priv -k bob.priv -- </tspan><tspan class="cmd">node server.js</tspan>
+  </text>
+  <text class="txt l6" x="26" y="248">
+    <tspan class="ok">[OK] </tspan><tspan class="dim">2/3 custodian shares unlocked. Secrets injected in memory only.</tspan>
+  </text>
+
+  <!-- Step 3: Doctor Audit -->
+  <text class="txt comment l7" x="26" y="306"># 3. Audit keys, sealed files &amp; pre-commit hook offline (Audited Core Crypto)</text>
+  <text class="txt l8" x="26" y="334">
+    <tspan class="prompt">$ </tspan><tspan class="cmd">pq-seal doctor </tspan><tspan class="flag">--strict</tspan>
+  </text>
+  <text class="txt l9" x="26" y="362">
+    <tspan class="ok">[PASS] </tspan><tspan class="dim">All checks passed (0 warnings, 0 failures) — safe to commit.</tspan>
+  </text>
+</svg>
